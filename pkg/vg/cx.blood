@@ -36,9 +36,27 @@ struct Env {
     /// The `<use>` and the parent of what it shows, for text styles.
     use_node: u32 = dom.NONE
     use_edge: u32 = dom.NONE
-    /// The shape a marker is on, for `context-fill` and `context-stroke`.
-    host: u32 = dom.NONE
-    host_m: [f32; 6] = PLAIN
+    /// What `context-fill` and `context-stroke` mean: the paints of the shape a marker is on, or of the `<use>`.
+    context_fill: Context = Context {}
+    context_stroke: Context = Context {}
+    /// Whose `fill` and `stroke` a copy inherits.
+    fill_from: u32 = dom.NONE
+    stroke_from: u32 = dom.NONE
+    /// The size a `<use>` gives the `<svg>` or `<symbol>` it shows.
+    use_w: Option<f32> = .None
+    use_h: Option<f32> = .None
+}
+
+/// A paint of an element, for others to use where that has it.
+@derive(Copy)
+struct Context {
+    /// `NONE` without a paint server.
+    from: u32 = dom.NONE
+    strokes: bool = false
+    color: Option<css.Color> = .None
+    alpha: f32 = 1.0
+    box: Option<layout.Rect> = .None
+    m: [f32; 6] = PLAIN
 }
 
 const MAX_DEPTH: u32 = 16
@@ -228,12 +246,12 @@ priv fn find_href(x: Cx, id: u32) -> u32 {
     find_ref(x, h)
 }
 
-/// Something around the element is `display: none`. Browsers then have no style for what it defines:
+/// The element or something around it is `display: none`, or what is around it for another language. Browsers then have no style for what it defines:
 /// gradients and clips do not work, masks show nothing, and filters go by attributes alone.
 priv fn is_out(x: Cx, id: u32) -> bool {
-    let up = parent_of(x, id)
+    let up = id
     while up != dom.NONE {
-        if x.t.nodes[up.to_u64()].kind == .Element && style_of(x, up).outside is .None { return true }
+        if x.t.nodes[up.to_u64()].kind == .Element && (style_of(x, up).outside is .None || (up != id && is_svg(x, up) && !meant(x, up))) { return true }
         up = parent_of(x, up)
     }
     false

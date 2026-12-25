@@ -237,8 +237,17 @@ priv fn filters(mut d: Db) -> V fails { Bad } {
         let w = enter(mut d)
         let arg: V = .Nil
         match t.word {
-            .Blur => { arg = if done(d) { .Px(0.0) } else { length(mut d, false, false)? } }
-            .HueRotate => { arg = .Deg(if done(d) { 0.0 } else { angle(mut d, true)? }) }
+            .Blur | .HueRotate => {
+                // Without a unit these are no more a filter in an attribute than in CSS.
+                let old = d.svg_attr
+                d.svg_attr = false
+                defer { d.svg_attr = old }
+                arg = if t.word == .Blur {
+                    if done(d) { .Px(0.0) } else { length(mut d, false, false)? }
+                } else {
+                    .Deg(if done(d) { 0.0 } else { angle(mut d, true)? })
+                }
+            }
             .DropShadow => { arg = shadow(mut d, false)? }
             .Brightness | .Contrast | .Saturate => { arg = if done(d) { .Num(1.0) } else { number_or_share(mut d)? } }
             .Grayscale | .Invert | .Opacity | .Sepia => {

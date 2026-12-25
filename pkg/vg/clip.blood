@@ -78,7 +78,7 @@ priv fn clip_shape(x: Cx, id: u32, box: layout.Rect, e: Env, mut f: txt.Fonts) -
     let m: [f32; 6] = PLAIN
     if word(x, id, "clipPathUnits") == "objectBoundingBox" { m = box_map(box) }
     let st = style_of(x, id)
-    if !st.transforms.is_empty() { m = mul(transform_ops(x, st.transforms, env.vw, env.vh, PLAIN), m) }
+    if !st.transforms.is_empty() { m = mul(around_origin(x, st, transform_ops(x, st.transforms, env.vw, env.vh, PLAIN), env), m) }
     let shape = if is_identity(m) { all } else { all.transformed(gfx.Matrix.css(m)) }
     let own = svg_style_of(x, id)
     if clip_of(x, id, own, st, .Some(box), env, mut f) is .Some(q) { return shape.intersection(q) ?? empty }

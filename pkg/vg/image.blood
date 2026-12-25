@@ -116,8 +116,9 @@ priv fn image_rect(x: Cx, id: u32, e: Env) -> Option<layout.Rect> {
     }
     let .Some(link) = href(x, id) else { return .None }
     let s = picture_size(x, link.trim_view(), style_of(x, id).upright)
-    let ratio = if s.ratio > 0.0 { s.ratio } else { 1.0 }
-    let wide = w ?? (if h is .Some(b) { b * ratio } else if s.w.is_nan() { 300.0 } else { s.w })
+    // Without any size it is as large as fits 300 by 150.
+    let ratio = if s.ratio > 0.0 { s.ratio } else if s.w.is_nan() && s.h.is_nan() && w.is_none() && h.is_none() { 2.0 } else { 1.0 }
+    let wide = w ?? (if h is .Some(b) { b * ratio } else if s.w.is_nan() { std.f32.min(300.0, 150.0 * ratio) } else { s.w })
     let high = h ?? (if w is .Some(a) { a / ratio } else if s.h.is_nan() { wide / ratio } else { s.h })
     if !(wide > 0.0) || !(high > 0.0) { return .None }
     .Some(layout.Rect { x: left, y: top, w: wide, h: high })
@@ -173,10 +174,7 @@ priv fn svg_picture(mut c: gfx.Canvas, x: Cx, d: SvgDoc, size: Size, how: Aspect
     let ratio = if size.ratio > 0.0 { size.ratio } else { NAN }
     let w = if size.w.is_nan() { size.h * ratio } else { size.w }
     let h = if size.h.is_nan() { size.w / ratio } else { size.h }
-    if w.is_nan() && !ratio.is_nan() {
-        w = ratio * 100.0
-        h = 100.0
-    }
+    // Without any size it has the whole rect, and its own `preserveAspectRatio` counts.
     if w > 0.0 && h > 0.0 {
         let m = fit(ViewBox { x: 0.0, y: 0.0, w, h }, how, r.x, r.y, r.w, r.h)
         dst = layout.Rect { x: m[4], y: m[5], w: w * m[0], h: h * m[3] }
