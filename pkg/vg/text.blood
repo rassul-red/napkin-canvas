@@ -267,14 +267,15 @@ priv fn dominant(x: Cx, w: Words, at: u32) -> str {
     ""
 }
 
-priv fn face_index(mut w: Words, r: txt.Run, font: sk.Font) -> u32 {
+/// `scale`: device px per user unit.
+priv fn face_index(mut w: Words, r: txt.Run, font: sk.Font, scale: f32, mut f: txt.Fonts) -> u32 needs { sk.Lib } {
     for i in 0..w.fonts.len() {
         let q = w.fonts[i].font
         if q.face.key() == font.face.key() && q.size == font.size && q.skew_x == font.skew_x && q.embolden == font.embolden && q.hinting == font.hinting { return i.to_u32() }
     }
     // From the letters' own baseline, which in a vertical line is not the line's.
-    let base = if w.way == 0.0 { 0.0 } else { r.y }
-    w.fonts.push(Face { font, ascent: r.ascent - base, descent: r.descent + base })
+    let (up, down) = if w.way == 0.0 { txt.scaled_heights(mut f, r, scale) } else { (r.ascent - r.y, r.descent + r.y) }
+    w.fonts.push(Face { font, ascent: up, descent: down })
     (w.fonts.len() - 1).to_u32()
 }
 
@@ -359,7 +360,7 @@ priv fn shape_letters(x: Cx, d: Dress, from: u64, end: u64, mut w: Words, mut f:
         let n = r.stop_count.to_u64()
         if n < 2 { continue }
         let part = w.letters[at[base + p.stops[from_stop].byte.to_u64()].to_u64()].part
-        let font = face_index(mut w, r, r.font(style_of(x, w.parts[part.to_u64()].id).antialiased, x.target.pdf))
+        let font = face_index(mut w, r, r.font(style_of(x, w.parts[part.to_u64()].id).antialiased, x.target.pdf), scale_of(w.parts[0].e.m) * x.target.scale, mut f)
         let before = w.cells.len() + made.len()
         let own = glyphs_by_cell(p, r)
         let g: u64 = 0
@@ -488,10 +489,7 @@ priv fn words(x: Cx, id: u32, st: css.SvgStyle, e: Env, mut f: txt.Fonts) -> Wor
             let k = w.fonts[c.font.to_u64()]
             let base = baseline_of(x, w, c.part, k)
             c.turn = w.letters[c.letter.to_u64()].rotate
-            // Letters turn around the baseline of a line that runs down, which is not their own.
-            let off: (f32, f32) = if base.is_nan() { point(turn(c.turn), 0.0, c.y) } else { (0.0, base) }
-            c.x += off.0
-            c.y = py - raised(x, w, c.part, k) + off.1
+            c.y = py - raised(x, w, c.part, k) + if base.is_nan() { c.y } else { base }
             if i == first {
                 c.chunk = true
                 if anchored { c.origin = px + edge }
