@@ -40,6 +40,7 @@ priv fn set_font(mut e: Eng, mut s: Style, mut x: Aux, p: u16, v: V, parent: Tex
             let old = parent.weight
             s.text.weight = match v {
                 .Num(n) => n
+                .Calc(_) => if len(mut e, v, s.text) is .Px(n) { std.f32.clamp(n, 1.0, 1000.0) } else { old }
                 .Kw(.Bolder) => if old < 350.0 { 400.0 } else if old < 550.0 { 700.0 } else { std.f32.max(old, 900.0) }
                 _ => if old < 100.0 { old } else if old < 550.0 { 100.0 } else if old < 750.0 { 400.0 } else { 700.0 }
             }

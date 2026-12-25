@@ -236,6 +236,7 @@ priv fn filters(mut d: Db) -> V fails { Bad } {
         }
         let w = enter(mut d)
         let arg: V = .Nil
+        let math = peek(d).kind == .Function
         match t.word {
             .Blur => { arg = if done(d) { .Px(0.0) } else { length(mut d, false, false)? } }
             .HueRotate => { arg = .Deg(if done(d) { 0.0 } else { angle(mut d, true)? }) }
@@ -253,6 +254,11 @@ priv fn filters(mut d: Db) -> V fails { Bad } {
             }
         }
         if arg is .Num(n) && n < 0.0 {
+            if math {
+                close(mut d, w)?
+                out.push(fn_of(mut d, t.word, [.Num(0.0)]))
+                continue
+            }
             leave(mut d, w)
             fail Bad {}
         }
