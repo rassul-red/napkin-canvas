@@ -317,7 +317,7 @@ pub fn Prepared.hard_lines(p: Prepared) -> (Vec<f32>, Vec<(u32, u64)>) {
     (wide, floats)
 }
 /// Breaks and aligns the lines in a content box `width` wide.
-pub fn Prepared.lines(p: Prepared, s: css.Styles, width: f32, bands: Vec<Band>, opts: LineOptions) -> Paragraph { set_lines(p, s, width, bands, opts) }
+pub fn Prepared.lines(p: Prepared, s: css.Styles, width: f32, bands: Vec<Band>, opts: LineOptions, shapes: Vec<Vec<[f32; 4]>> = []) -> Paragraph { set_lines(p, s, width, bands, opts, shapes) }
 
 /// How high a line is with `line-height: normal`.
 pub fn Fonts.usual_line(mut f: Fonts, move t: css.TextStyle) -> f32 needs { sk.Lib } {

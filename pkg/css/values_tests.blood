@@ -50,3 +50,9 @@ test "a counter hides one of its name around it only from what is inside" {
     for e in all_of(u, "i") { more.push("${text_of(q, q.entry(e).before, "content")} ") }
     assert more == "\"1\" \"1\" \"2\" \"2-1\" \"2-2\" \"3\" "
 }
+
+test "an ellipse has a length or a word for each radius" {
+    assert of_box("clip-path:ellipse(60% closest-side)", "clip-path") == "ellipse(60% closest-side at 50% 50%)"
+    assert of_box("clip-path:ellipse(closest-side farthest-side at 1px 2px)", "clip-path") == "ellipse(closest-side farthest-side at 1px 2px)"
+    assert of_box("clip-path:ellipse(closest-side closest-corner)", "clip-path") == "none" && of_box("clip-path:ellipse(30px)", "clip-path") == "none"
+}

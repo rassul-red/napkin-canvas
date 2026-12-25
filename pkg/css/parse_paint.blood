@@ -588,16 +588,22 @@ priv fn shape_args(mut d: Db, f: W) -> V fails { Bad } {
         }
         .Circle | .Ellipse => {
             let extent: W = .Nil
+            let down: W = .Nil
             let sizes: Vec<V> = []
             while !done(d) && kw_here(d) != .At {
-                if (kw_here(d) is .ClosestSide | .ClosestCorner | .FarthestSide | .FarthestCorner) && extent == .Nil {
-                    extent = take_kw(mut d)
-                    // `ellipse(closest-side farthest-side)` has no field: the first one counts.
-                    let _ = one_of_or(mut d, [.ClosestSide, .FarthestSide])
+                if kw_here(d) is .ClosestSide | .ClosestCorner | .FarthestSide | .FarthestCorner {
+                    let w = take_kw(mut d)
+                    if sizes.len() == 0 { extent = w } else { down = w }
+                    sizes.push(.Kw(w))
                 } else {
                     sizes.push(length(mut d, true, false)?)
                 }
             }
+            let corner = extent is .ClosestCorner | .FarthestCorner || down is .ClosestCorner | .FarthestCorner
+            if sizes.len() == 1 && extent != .Nil {
+                sizes.clear()
+                down = extent
+            } else if corner { fail Bad {} }
             if sizes.len() > 2 || (f == .Circle && sizes.len() > 1) || (f == .Ellipse && sizes.len() == 1) {
                 fail Bad {}
             }
@@ -608,7 +614,7 @@ priv fn shape_args(mut d: Db, f: W) -> V fails { Bad } {
             let nil: V = .Nil
             let a = if sizes.len() > 0 { sizes[0] } else { nil }
             let b = if sizes.len() > 1 { sizes[1] } else { nil }
-            fn_of(mut d, f, [.Kw(if extent == .Nil { .ClosestSide } else { extent }), a, b, at.0, at.1])
+            fn_of(mut d, f, [.Kw(if extent == .Nil { .ClosestSide } else { extent }), a, b, at.0, at.1, .Kw(if down == .Nil { .ClosestSide } else { down })])
         }
         .Polygon => {
             let rule: V = .Nil
