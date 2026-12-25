@@ -128,7 +128,7 @@ priv fn gradient(x: Cx, id: u32, alpha: f32, box: Option<layout.Rect>, out: [f32
         "repeat" => gfx.TILE_REPEAT
         _ => gfx.TILE_CLAMP
     }
-    let stops = gfx.Stops { colors, positions, tile, premultiplied: false, space: gfx.IN_DESTINATION, matrix: gfx.Matrix.css(m) }
+    let stops = gfx.Stops { colors, positions, tile, premultiplied: false, space: if svg_style_of(x, id).linear_colors { gfx.IN_SRGB_LINEAR } else { gfx.IN_DESTINATION }, matrix: gfx.Matrix.css(m) }
     let zero = Length { v: 0.0, unit: .Pct }
     let full = Length { v: 1.0, unit: .Pct }
     let half = Length { v: 0.5, unit: .Pct }

@@ -8,8 +8,8 @@ priv fn draws(tag: str) -> bool {
     }
 }
 
-/// `overflow` other than `visible`.
-priv fn clips(st: css.Style) -> bool { st.overflow_x != .Visible || st.overflow_y != .Visible }
+/// Nothing scrolls in a drawing, and `overflow: auto` lets everything show.
+priv fn clips(st: css.Style) -> bool { !(st.overflow_x is .Visible | .Auto) || !(st.overflow_y is .Visible | .Auto) }
 
 priv fn children(mut c: gfx.Canvas, x: Cx, id: u32, up: css.SvgStyle, e: Env, mut f: txt.Fonts) needs { sk.Lib } {
     let k = first_child(x, id)
@@ -20,7 +20,7 @@ priv fn children(mut c: gfx.Canvas, x: Cx, id: u32, up: css.SvgStyle, e: Env, mu
 }
 
 priv fn node(mut c: gfx.Canvas, x: Cx, id: u32, up: css.SvgStyle, e: Env, mut f: txt.Fonts) needs { sk.Lib } {
-    if !is_svg(x, id) || !draws(tag_of(x, id)) || style_of(x, id).outside is .None { return }
+    if !is_svg(x, id) || !draws(tag_of(x, id)) || style_of(x, id).outside is .None || !meant(x, id) { return }
     if e.used {
         let env = e
         let st = inherit(x, id, up, mut env)
@@ -190,18 +190,23 @@ priv fn extended(x: Cx, id: u32) -> bool {
     !std.text.trim(list).is_empty()
 }
 
+/// `systemLanguage` and `requiredExtensions` leave the element in, also outside a `<switch>`.
+priv fn meant(x: Cx, id: u32) -> bool {
+    if !extended(x, id) { return false }
+    let .Some(langs) = attr(x, id, "systemLanguage") else { return true }
+    let list: str = langs.to_owned()
+    for l in list.split(",") {
+        let w: view str = l.trim_view()
+        if w == "en" || w.starts_with("en-") { return true }
+    }
+    false
+}
+
 /// The child a `<switch>` shows.
 priv fn chosen(x: Cx, id: u32) -> u32 {
     let k = first_child(x, id)
     while k != dom.NONE {
-        if is_svg(x, k) && draws(tag_of(x, k)) && extended(x, k) {
-            let .Some(langs) = attr(x, k, "systemLanguage") else { return k }
-            let list: str = langs.to_owned()
-            for l in list.split(",") {
-                let w: view str = l.trim_view()
-                if w == "en" || w.starts_with("en-") { return k }
-            }
-        }
+        if is_svg(x, k) && draws(tag_of(x, k)) && meant(x, k) { return k }
         k = next_of(x, k)
     }
     dom.NONE
@@ -431,7 +436,7 @@ priv fn used_bounds(x: Cx, id: u32, y: Cx, at: u32, e: Env, mut f: txt.Fonts) ->
 priv fn outer_bounds(x: Cx, id: u32, e: Env, mut f: txt.Fonts) -> Option<layout.Rect> needs { sk.Lib } {
     if !is_svg(x, id) || !draws(tag_of(x, id)) || !step(e, mut f) { return .None }
     let st = style_of(x, id)
-    if st.outside is .None { return .None }
+    if st.outside is .None || !meant(x, id) { return .None }
     let .Some(r) = bounds(x, id, e, mut f) else { return .None }
     if st.transforms.is_empty() { return .Some(r) }
     .Some(map_rect(transform_of(x, id, st, e, mut f), r))

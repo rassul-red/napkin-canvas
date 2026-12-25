@@ -107,7 +107,7 @@ priv fn gather(x: Cx, id: u32, up: u32, move st: css.SvgStyle, e: Env, path: u32
                 space = blank && !keep
                 w.letters.push(Letter { cp: if blank { ' ' } else { cp }, part: me.to_u32() })
             }
-        } else if is_svg(x, k) && !(style_of(x, k).outside is .None) {
+        } else if is_svg(x, k) && !(style_of(x, k).outside is .None) && meant(x, k) {
             match tag_of(x, k) {
                 "tspan" | "a" | "textPath" => {
                     let env = e
@@ -264,6 +264,26 @@ priv fn enter(w: Words, d: Dress, part: u32, mut open: Vec<u32>, mut out: Vec<tx
     }
 }
 
+/// The glyphs of a run, each with the number of the stop that ends its letter, letter by letter from left to right.
+priv fn glyphs_by_cell(p: txt.Paragraph, r: txt.Run) -> Vec<(u32, u32)> {
+    let out: Vec<(u32, u32)> = Vec.with_capacity(r.count.to_u64())
+    let from = r.stops.to_u64()
+    for g in r.glyphs..r.glyphs + r.count {
+        let c = p.clusters[g.to_u64()]
+        let (low, high) = (0u32, r.stop_count)
+        while low < high {
+            let mid = (low + high) / 2
+            if p.stops[from + mid.to_u64()].byte <= c { low = mid + 1 } else { high = mid }
+        }
+        if low > 0 && low < r.stop_count { out.push((low, g)) }
+    }
+    out.sort_by { a, b =>
+        let by = if r.rtl { b.0.cmp(a.0) } else { a.0.cmp(b.0) }
+        if by == .Equal { a.1.cmp(b.1) } else { by }
+    }
+    out
+}
+
 /// Shapes `letters[from..end]` as one line in the direction of the `<text>`, whatever elements they are in: letters join
 /// and change places across those. Adds the cells in reading order with `x` from the start of the line. Returns the width.
 priv fn shape_letters(x: Cx, d: Dress, from: u64, end: u64, mut w: Words, mut f: txt.Fonts) -> f32 needs { sk.Lib } {
@@ -306,19 +326,23 @@ priv fn shape_letters(x: Cx, d: Dress, from: u64, end: u64, mut w: Words, mut f:
         let part = w.letters[at[base + p.stops[from_stop].byte.to_u64()].to_u64()].part
         let font = face_index(mut w, r, r.font(style_of(x, w.parts[part.to_u64()].id).antialiased, x.target.pdf))
         let before = w.cells.len() + made.len()
-        for k in 1..n {
+        let own = glyphs_by_cell(p, r)
+        let g: u64 = 0
+        for step in 1..n {
+            let k = if r.rtl { n - step } else { step }
             let a = p.stops[from_stop + k - 1]
             let b = p.stops[from_stop + k]
             let left = std.f32.min(a.x, b.x)
             let start = std.num.min(a.byte, b.byte)
             let stop = std.num.max(a.byte, b.byte)
-            let cell = Cell { spot: (before + if r.rtl { n - 1 - k } else { k - 1 }).to_u32(), letter: at[base + start.to_u64()], end: at[base + stop.to_u64()], part, x: r.x + left, y: 0.0, wide: std.f32.abs(b.x - a.x), glyph: w.ids.len().to_u32(), glyphs: 0, font, rtl: r.rtl }
-            for g in r.glyphs.to_u64()..(r.glyphs + r.count).to_u64() {
-                if p.clusters[g] < start || p.clusters[g] >= stop { continue }
-                w.ids.push(p.ids[g])
-                w.xy.push(p.xy[g * 2] - left)
-                w.xy.push(p.xy[g * 2 + 1])
+            let cell = Cell { spot: (before + step - 1).to_u32(), letter: at[base + start.to_u64()], end: at[base + stop.to_u64()], part, x: r.x + left, y: 0.0, wide: std.f32.abs(b.x - a.x), glyph: w.ids.len().to_u32(), glyphs: 0, font, rtl: r.rtl }
+            while g < own.len() && own[g].0 == k.to_u32() {
+                let at = own[g].1.to_u64()
+                w.ids.push(p.ids[at])
+                w.xy.push(p.xy[at * 2] - left)
+                w.xy.push(p.xy[at * 2 + 1])
                 cell.glyphs += 1
+                g += 1
             }
             made.push((cell, q))
         }
@@ -763,15 +787,26 @@ priv fn decorated(x: Cx, id: u32, e: Env) -> Vec<u32> {
 /// `text-decoration` of a part and those around it, over the cells of `k`: under the text or over it.
 /// The line takes the paint of the element that asks for it.
 priv fn decorate(mut c: gfx.Canvas, x: Cx, w: Words, k: u64, around: Vec<u32>, from: u64, end: u64, under: bool, box: Option<layout.Rect>, mut f: txt.Fonts) needs { sk.Lib } {
+    let way: Vec<u32> = []
     let at = k.to_u32()
     // The text on the line says how thick that is, not the element that asks for it.
     let size = if w.parts[k].e.used { copied_style(x, w.parts[k].id, w.parts[k].e).text.size } else { font_size(x, w.parts[k].id) }
     while at != dom.NONE {
-        let part: view Part = w.parts[at.to_u64()]
-        decorate_as(mut c, x, w, part.id, part.st, part.e, size, from, end, under, box, mut f)
-        at = part.up
+        way.push(at)
+        at = w.parts[at.to_u64()].up
     }
-    for id in around { decorate_as(mut c, x, w, id, svg_style_of(x, id), w.parts[0].e, size, from, end, under, box, mut f) }
+    // Those of inner elements lie on those of outer ones.
+    let i = around.len()
+    while i > 0 {
+        i -= 1
+        decorate_as(mut c, x, w, around[i], svg_style_of(x, around[i]), w.parts[0].e, size, from, end, under, box, mut f)
+    }
+    i = way.len()
+    while i > 0 {
+        i -= 1
+        let part: view Part = w.parts[way[i].to_u64()]
+        decorate_as(mut c, x, w, part.id, part.st, part.e, size, from, end, under, box, mut f)
+    }
 }
 priv fn decorate_as(mut c: gfx.Canvas, x: Cx, w: Words, id: u32, st: css.SvgStyle, e: Env, size: f32, from: u64, end: u64, under: bool, box: Option<layout.Rect>, mut f: txt.Fonts) needs { sk.Lib } {
     let d = style_of(x, id).decoration
