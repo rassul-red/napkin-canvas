@@ -13,6 +13,8 @@ struct Letter {
     dx: f32 = 0.0
     dy: f32 = 0.0
     rotate: f32 = 0.0
+    /// Whether a list says anything about it, be it 0.
+    own: bool = false
 }
 
 /// The `<text>` or an element inside it, and the letters it holds.
@@ -46,8 +48,13 @@ struct Cell {
     glyph: u32
     glyphs: u32
     font: u32
-    /// First of an anchored chunk.
+    /// First of an anchored chunk, and the `x` that `text-anchor` puts it at; NaN to leave it where it is.
     chunk: bool = false
+    origin: f32 = NAN
+    /// First of a fragment, in reading order: a stretch of text that stays in one piece.
+    head: bool = false
+    /// Its number in the line, from left to right.
+    spot: u32 = 0
     rtl: bool = false
     gone: bool = false
 }
@@ -142,12 +149,14 @@ priv fn address(x: Cx, mut w: Words) {
             let at = from
             for l in lengths(list) {
                 if at >= end { break }
-                // A mark stays on its letter, but uses up its number.
-                if at > from && is_mark(w.letters[at].cp) {
+                // A mark stays on its letter, but uses up its number; what that moves is the text after it.
+                let mark = at > from && is_mark(w.letters[at].cp)
+                if mark && (name == "x" || name == "y") {
                     at += 1
                     continue
                 }
                 let v = resolve(x, id, l, axis, e)
+                if !mark { w.letters[at].own = true }
                 match name {
                     "x" => { w.letters[at].x = v }
                     "y" => { w.letters[at].y = v }
@@ -160,15 +169,19 @@ priv fn address(x: Cx, mut w: Words) {
         if attr(x, id, "rotate") is .Some(list) {
             let turns = numbers(list)
             if !turns.is_empty() {
-                for i in from..end { w.letters[i].rotate = turns[std.num.min(i - from, turns.len() - 1)] }
+                for i in from..end {
+                    w.letters[i].rotate = turns[std.num.min(i - from, turns.len() - 1)]
+                    w.letters[i].own = true
+                }
             }
         }
     }
 }
 
+/// Whether a character belongs to the letter before it, in any script.
 priv fn is_mark(cp: u32) -> bool {
-    (cp >= 0x300 && cp < 0x370) || (cp >= 0x1ab0 && cp < 0x1b00) || (cp >= 0x1dc0 && cp < 0x1e00) || (cp >= 0x20d0 && cp < 0x2100)
-        || (cp >= 0xfe00 && cp < 0xfe10) || (cp >= 0xfe20 && cp < 0xfe30) || cp == 0x200d
+    if cp < 0x300 || (cp >= 0x200b && cp < 0x2070 && cp != 0x200d) || cp == 0xfeff { return false }
+    std.text.char_width(std.text.Char(cp)) == 0
 }
 
 // ---- shaping
@@ -187,14 +200,23 @@ priv fn copied_style(x: Cx, id: u32, e: Env) -> css.Style {
     out
 }
 
-priv fn shape_run(x: Cx, part: Part, text: str, mut f: txt.Fonts) -> txt.Paragraph needs { sk.Lib } {
-    if part.e.used && part.e.use_node != dom.NONE {
-        let own = css.Styles { entries: [], all: [copied_style(x, part.id, part.e)], svg: [], calcs: [], matrices: [], urls: [] }
-        return txt.line(mut f, own, 0, text)
+/// The style of every part, as `txt` wants them: a table and an index into it.
+struct Dress {
+    /// Of a copy, whose styles are in no table.
+    own: css.Styles = css.Styles { entries: [], all: [], svg: [], calcs: [], matrices: [], urls: [] }
+    at: Vec<u32> = []
+}
+priv fn dress(x: Cx, w: Words) -> Dress {
+    let out = Dress {}
+    for p in w.parts {
+        if p.e.used && p.e.use_node != dom.NONE {
+            out.at.push(out.own.all.len().to_u32())
+            out.own.all.push(copied_style(x, p.id, p.e))
+        } else {
+            out.at.push(x.s.entry(p.id).style)
+        }
     }
-    let i = x.s.entry(part.id).style
-    if i.to_u64() >= x.s.all.len() { return txt.Paragraph {} }
-    txt.line(mut f, x.s, i, text)
+    out
 }
 
 /// The baseline `dominant-baseline` or `alignment-baseline` asks for, as a distance down.
@@ -221,36 +243,76 @@ priv fn face_index(mut w: Words, r: txt.Run, font: sk.Font) -> u32 {
     (w.fonts.len() - 1).to_u32()
 }
 
-/// Shapes `letters[from..end]`, which share a part, and adds their cells with `x` from the start of
-/// the run. Returns the width.
-priv fn shape_letters(x: Cx, from: u64, end: u64, mut w: Words, mut f: txt.Fonts) -> f32 needs { sk.Lib } {
-    let text = std.bytes.Bytes.with_capacity(end - from)
-    let at: Vec<u32> = []
-    for i in from..end {
-        let cp = w.letters[i].cp
-        // Spaces that are still here count, whatever is next to them.
-        if cp == ' ' && (i == from || i + 1 == end || w.letters[i - 1].cp == ' ') { cp = 0xa0 }
-        let n = text.len()
-        push_utf8(mut text, cp)
-        for _ in n..text.len() { at.push(i.to_u32()) }
+/// Goes from the elements in `open` to those around the text of `part`; the `<text>` is the line itself.
+priv fn enter(w: Words, d: Dress, part: u32, mut open: Vec<u32>, mut out: Vec<txt.Piece>) {
+    let way: Vec<u32> = []
+    let k = part
+    while k != 0 && k != dom.NONE {
+        way.push(k)
+        k = w.parts[k.to_u64()].up
     }
-    at.push(end.to_u32())
-    let part = w.letters[from].part
-    let line = std.text.from_utf8_lossy(text.view_of())
-    let p = shape_run(x, w.parts[part.to_u64()], line, mut f)
-    let antialiased = style_of(x, w.parts[part.to_u64()].id).antialiased
-    for r in p.runs {
-        let font = face_index(mut w, r, r.font(antialiased, x.target.pdf))
-        let first = w.cells.len()
+    way.reverse()
+    let same: u64 = 0
+    while same < open.len() && same < way.len() && open[same] == way[same] { same += 1 }
+    while open.len() > same {
+        out.push(.Close { id: open[open.len() - 1], edge: 0.0 })
+        open.truncate(open.len() - 1)
+    }
+    for i in same..way.len() {
+        out.push(.Open { style: d.at[way[i].to_u64()], id: way[i], edge: 0.0 })
+        open.push(way[i])
+    }
+}
+
+/// Shapes `letters[from..end]` as one line in the direction of the `<text>`, whatever elements they are in: letters join
+/// and change places across those. Adds the cells in reading order with `x` from the start of the line. Returns the width.
+priv fn shape_letters(x: Cx, d: Dress, from: u64, end: u64, mut w: Words, mut f: txt.Fonts) -> f32 needs { sk.Lib } {
+    let s: view css.Styles = if d.own.all.is_empty() { x.s } else { d.own }
+    for k in d.at { if k.to_u64() >= s.all.len() { return 0.0 } }
+    let pieces: Vec<txt.Piece> = []
+    let open: Vec<u32> = []
+    // For every byte of every piece and its end, the letter; and where a piece begins in there.
+    let at: Vec<u32> = []
+    let bases: Vec<u64> = []
+    let i = from
+    while i < end {
+        let part = w.letters[i].part
+        enter(w, d, part, mut open, mut pieces)
+        let text = std.bytes.Bytes.new()
+        let id = bases.len().to_u32()
+        bases.push(at.len())
+        while i < end && w.letters[i].part == part {
+            let cp = w.letters[i].cp
+            // Spaces that are still here count, whatever is next to them.
+            if cp == ' ' && (i == from || i + 1 == end || w.letters[i - 1].cp == ' ') { cp = 0xa0 }
+            let n = text.len()
+            push_utf8(mut text, cp)
+            for _ in n..text.len() { at.push(i.to_u32()) }
+            i += 1
+        }
+        at.push(i.to_u32())
+        pieces.push(.Text { style: d.at[part.to_u64()], id, text: std.text.from_utf8_lossy(text.view_of()) })
+    }
+    enter(w, d, 0, mut open, mut pieces)
+    let p = txt.line_of(mut f, s, d.at[0], move pieces)
+    let made: Vec<(Cell, u64)> = []
+    for q in 0..p.runs.len() {
+        let r = p.runs[q]
+        if r.id.to_u64() >= bases.len() { continue }
+        let base = bases[r.id.to_u64()]
         let from_stop = r.stops.to_u64()
         let n = r.stop_count.to_u64()
+        if n < 2 { continue }
+        let part = w.letters[at[base + p.stops[from_stop].byte.to_u64()].to_u64()].part
+        let font = face_index(mut w, r, r.font(style_of(x, w.parts[part.to_u64()].id).antialiased, x.target.pdf))
+        let before = w.cells.len() + made.len()
         for k in 1..n {
             let a = p.stops[from_stop + k - 1]
             let b = p.stops[from_stop + k]
             let left = std.f32.min(a.x, b.x)
             let start = std.num.min(a.byte, b.byte)
             let stop = std.num.max(a.byte, b.byte)
-            let cell = Cell { letter: at[start.to_u64()], end: at[stop.to_u64()], part, x: r.x + left, y: 0.0, wide: std.f32.abs(b.x - a.x), glyph: w.ids.len().to_u32(), glyphs: 0, font, rtl: r.rtl }
+            let cell = Cell { spot: (before + if r.rtl { n - 1 - k } else { k - 1 }).to_u32(), letter: at[base + start.to_u64()], end: at[base + stop.to_u64()], part, x: r.x + left, y: 0.0, wide: std.f32.abs(b.x - a.x), glyph: w.ids.len().to_u32(), glyphs: 0, font, rtl: r.rtl }
             for g in r.glyphs.to_u64()..(r.glyphs + r.count).to_u64() {
                 if p.clusters[g] < start || p.clusters[g] >= stop { continue }
                 w.ids.push(p.ids[g])
@@ -258,20 +320,18 @@ priv fn shape_letters(x: Cx, from: u64, end: u64, mut w: Words, mut f: txt.Fonts
                 w.xy.push(p.xy[g * 2 + 1])
                 cell.glyphs += 1
             }
-            w.cells.push(cell)
+            made.push((cell, q))
         }
-        // Reading order may be backwards on the line, but letters are addressed in text order.
-        if n > 1 && w.cells[first].letter > w.cells[w.cells.len() - 1].letter {
-            let i = first
-            let j = w.cells.len() - 1
-            while i < j {
-                let t = w.cells[i]
-                w.cells[i] = w.cells[j]
-                w.cells[j] = t
-                i += 1
-                j -= 1
-            }
-        }
+    }
+    // Runs come from left to right, but letters are addressed in text order.
+    made.sort_by { a, b => a.0.letter.cmp(b.0.letter) }
+    let last = p.runs.len()
+    for (made_cell, q) in made {
+        let c = made_cell
+        c.head = q != last
+        for k in c.letter..c.end { if w.letters[k.to_u64()].own { c.head = true } }
+        last = q
+        w.cells.push(c)
     }
     p.width
 }
@@ -310,41 +370,50 @@ priv fn words(x: Cx, id: u32, st: css.SvgStyle, e: Env, mut f: txt.Fonts) -> Wor
     }
     if w.letters.is_empty() { return w }
     address(x, mut w)
+    let d = dress(x, w)
+    let rtl = style_of(x, id).text.rtl
 
+    // Where the line has got to: its right end, or its left one when the `<text>` runs right to left.
     let px: f32 = 0.0
     let py: f32 = 0.0
     let path: u32 = dom.NONE
     let from: u64 = 0
     while from < w.letters.len() {
         let l = w.letters[from]
-        let part = w.parts[l.part.to_u64()].path
-        let fresh = from == 0
-        if part != path {
+        let on = w.parts[l.part.to_u64()].path
+        let place = if from == 0 && l.x.is_nan() { 0.0 } else { l.x }
+        let anchored = true
+        if on != path {
             // On a path the text starts over at its start; after it, at its end.
             let to: [f32; 2] = [0.0, 0.0]
-            if part == dom.NONE { to = path_end(x, w.parts[path.to_u64()], mut f) }
-            px = to[0]
+            if on == dom.NONE { to = path_end(x, w.parts[path.to_u64()], mut f) }
+            if place.is_nan() {
+                place = to[0]
+                anchored = on != dom.NONE
+            }
             py = to[1]
-            path = part
-            fresh = true
+            path = on
         }
         let end = from + 1
         while end < w.letters.len() {
             let n = w.letters[end]
-            if n.part != l.part || !n.x.is_nan() || !n.y.is_nan() { break }
+            if !n.x.is_nan() || !n.y.is_nan() || w.parts[n.part.to_u64()].path != on { break }
             end += 1
         }
-        if !l.x.is_nan() {
-            px = l.x
-            fresh = true
-        }
         // On a path only `dy` moves text off it.
-        if !l.y.is_nan() && part == dom.NONE {
-            py = l.y
-            fresh = true
-        }
+        if !l.y.is_nan() && on == dom.NONE { py = l.y }
         let first = w.cells.len()
-        let wide = shape_letters(x, from, end, mut w, mut f)
+        let wide = shape_letters(x, d, from, end, mut w, mut f)
+        // `x` is for the left end of the fragment the chunk begins with, in either direction.
+        let edge: f32 = 0.0
+        if first < w.cells.len() {
+            edge = w.cells[first].x
+            for i in first + 1..w.cells.len() {
+                if w.cells[i].head { break }
+                edge = std.f32.min(edge, w.cells[i].x)
+            }
+        }
+        if !place.is_nan() { px = place - edge } else if rtl { px -= wide }
         let done = from
         for i in first..w.cells.len() {
             let c = w.cells[i]
@@ -358,7 +427,10 @@ priv fn words(x: Cx, id: u32, st: css.SvgStyle, e: Env, mut f: txt.Fonts) -> Wor
             let k = w.fonts[c.font.to_u64()]
             c.y = py - raised(x, w, c.part, k) + baseline_of(x, w.parts[c.part.to_u64()], k)
             c.turn = w.letters[c.letter.to_u64()].rotate
-            c.chunk = i == first && fresh
+            if i == first {
+                c.chunk = true
+                if anchored { c.origin = px + edge }
+            }
             w.cells[i] = c
         }
         while done < end {
@@ -366,7 +438,7 @@ priv fn words(x: Cx, id: u32, st: css.SvgStyle, e: Env, mut f: txt.Fonts) -> Wor
             py += w.letters[done].dy
             done += 1
         }
-        px += wide
+        if !rtl { px += wide }
         from = end
     }
     let i = w.parts.len()
@@ -408,10 +480,10 @@ priv fn stretch(x: Cx, part: u64, mut w: Words) {
     } else {
         let n = end - from
         if n < 2 { return }
-        for i in from..end {
-            let at = if w.cells[i].rtl { end - 1 - i } else { i - from }
-            w.cells[i].x += more * at.to_f32() / (n - 1).to_f32()
-        }
+        let order: Vec<u64> = []
+        for i in from..end { order.push(i) }
+        order.sort_by { a, b => w.cells[a].spot.cmp(w.cells[b].spot) }
+        for at in 0..n { w.cells[order[at]].x += more * at.to_f32() / (n - 1).to_f32() }
         // The last character has its gap too.
         more *= n.to_f32() / (n - 1).to_f32()
     }
@@ -433,16 +505,15 @@ priv fn anchor(x: Cx, mut w: Words) {
             high = std.f32.max(high, w.cells[end].x + w.cells[end].wide)
             end += 1
         }
-        let l = w.letters[w.cells[from].letter.to_u64()]
+        let origin = w.cells[from].origin
         let how = w.parts[w.cells[from].part.to_u64()].st.text_anchor
         if style_of(x, w.parts[w.cells[from].part.to_u64()].id).text.rtl { how = 2 - how }
-        let origin = if l.x.is_nan() { low } else { l.x + l.dx }
         let by = match how {
             0 => origin - low
             1 => origin - (low + high) / 2.0
             _ => origin - high
         }
-        if by != 0.0 {
+        if by != 0.0 && !by.is_nan() {
             for i in from..end { w.cells[i].x += by }
         }
         from = end
@@ -645,13 +716,14 @@ priv fn coat_plain(mut c: gfx.Canvas, x: Cx, w: Words, k: u64, from: u64, end: u
 priv fn text(mut c: gfx.Canvas, x: Cx, id: u32, st: css.SvgStyle, e: Env, cast: bool, mut f: txt.Fonts) needs { sk.Lib } {
     let w = words(x, id, st, e, mut f)
     let box = words_box(w)
+    let around = decorated(x, id, e)
     let from: u64 = 0
     while from < w.cells.len() {
         let k = w.cells[from].part.to_u64()
         let end = from + 1
         while end < w.cells.len() && w.cells[end].part == w.cells[from].part { end += 1 }
         if !is_hidden(x, w.parts[k].id, w.parts[k].e) {
-            decorate(mut c, x, w, k, from, end, true, box, mut f)
+            decorate(mut c, x, w, k, around, from, end, true, box, mut f)
             for step in order_of(w.parts[k].st.paint_order) {
                 if cast {
                     let s: Option<Stroke> = if step == 1 { stroke_of(x, w.parts[k].id, w.parts[k].st, w.parts[k].e, 0.0) } else { .None }
@@ -670,38 +742,79 @@ priv fn text(mut c: gfx.Canvas, x: Cx, id: u32, st: css.SvgStyle, e: Env, cast: 
                     _ => {}
                 }
             }
-            decorate(mut c, x, w, k, from, end, false, box, mut f)
+            decorate(mut c, x, w, k, around, from, end, false, box, mut f)
         }
         from = end
     }
 }
 
+/// The elements around a `<text>` that decorate what is in them, the nearest first.
+priv fn decorated(x: Cx, id: u32, e: Env) -> Vec<u32> {
+    let out: Vec<u32> = []
+    if e.used { return out }
+    let k = parent_of(x, id)
+    while k != dom.NONE && is_svg(x, k) {
+        let d = style_of(x, k).decoration
+        if d.underline || d.overline || d.line_through { out.push(k) }
+        k = parent_of(x, k)
+    }
+    out
+}
 /// `text-decoration` of a part and those around it, over the cells of `k`: under the text or over it.
 /// The line takes the paint of the element that asks for it.
-priv fn decorate(mut c: gfx.Canvas, x: Cx, w: Words, k: u64, from: u64, end: u64, under: bool, box: Option<layout.Rect>, mut f: txt.Fonts) needs { sk.Lib } {
+priv fn decorate(mut c: gfx.Canvas, x: Cx, w: Words, k: u64, around: Vec<u32>, from: u64, end: u64, under: bool, box: Option<layout.Rect>, mut f: txt.Fonts) needs { sk.Lib } {
     let at = k.to_u32()
+    // The text on the line says how thick that is, not the element that asks for it.
+    let size = if w.parts[k].e.used { copied_style(x, w.parts[k].id, w.parts[k].e).text.size } else { font_size(x, w.parts[k].id) }
     while at != dom.NONE {
         let part: view Part = w.parts[at.to_u64()]
-        let d = style_of(x, part.id).decoration
-        // An element that is only its contents decorates nothing.
-        let any = !(style_of(x, part.id).outside is .Contents) && if under { d.underline || d.overline } else { d.line_through }
-        if any {
-            let p = decoration_path(w, d, font_size(x, part.id), under, from, end, scale_of(part.e.m) * x.target.scale)
-            if brush(x, part.st.fill, part.st.fill_opacity, box, PLAIN, part.e, mut f) is .Paint(q) { c.draw_path(p, q) }
-            if stroke_of(x, part.id, part.st, part.e, 0.0) is .Some(s) {
-                if brush(x, part.st.stroke, part.st.stroke_opacity, box, PLAIN, part.e, mut f) is .Paint(q) { c.draw_path(p, stroked(q, s)) }
-            }
-        }
+        decorate_as(mut c, x, w, part.id, part.st, part.e, size, from, end, under, box, mut f)
         at = part.up
+    }
+    for id in around { decorate_as(mut c, x, w, id, svg_style_of(x, id), w.parts[0].e, size, from, end, under, box, mut f) }
+}
+priv fn decorate_as(mut c: gfx.Canvas, x: Cx, w: Words, id: u32, st: css.SvgStyle, e: Env, size: f32, from: u64, end: u64, under: bool, box: Option<layout.Rect>, mut f: txt.Fonts) needs { sk.Lib } {
+    let d = style_of(x, id).decoration
+    // An element that is only its contents decorates nothing.
+    let any = !(style_of(x, id).outside is .Contents) && if under { d.underline || d.overline } else { d.line_through }
+    if !any { return }
+    let bars = decoration_bars(w, d, size, under, from, end, scale_of(e.m) * x.target.scale)
+    let p = gfx.Path.new()
+    if brush(x, st.fill, st.fill_opacity, box, PLAIN, e, mut f) is .Paint(q) {
+        for b in bars {
+            if is_plain_move(b.m) { c.draw_rect(b.m[4] + b.x, b.m[5] + b.y, b.w, b.h, q) } else { p.add(b.path(), gfx.Matrix.css(b.m)) }
+        }
+        if !p.is_empty() { c.draw_path(p, q) }
+    }
+    if stroke_of(x, id, st, e, 0.0) is .Some(s) {
+        if brush(x, st.stroke, st.stroke_opacity, box, PLAIN, e, mut f) is .Paint(q) {
+            let whole = gfx.Path.new()
+            for b in bars { whole.add(b.path(), gfx.Matrix.css(b.m)) }
+            c.draw_path(whole, stroked(q, s))
+        }
     }
 }
 
-/// `scale` is device px per user unit: lines are whole pixels thick and start on one.
-priv fn decoration_path(w: Words, d: css.Decoration, size: f32, under: bool, from: u64, end: u64, scale: f32) -> gfx.Path needs { sk.Lib } {
-    let out = gfx.Path.new()
+/// A piece of a line at a text, in the space of its first cell.
+@derive(Copy)
+struct Bar {
+    x: f32
+    y: f32
+    w: f32
+    h: f32
+    m: [f32; 6]
+}
+priv fn Bar.path(b: Bar) -> gfx.Path {
+    let r = gfx.Path.new()
+    r.add_rect(b.x, b.y, b.w, b.h)
+    r
+}
+priv fn is_plain_move(m: [f32; 6]) -> bool { m[0] == 1.0 && m[1] == 0.0 && m[2] == 0.0 && m[3] == 1.0 }
+
+/// `scale` is device px per user unit: lines above and below the text are whole pixels from its baseline.
+priv fn decoration_bars(w: Words, d: css.Decoration, size: f32, under: bool, from: u64, end: u64, scale: f32) -> Vec<Bar> needs { sk.Lib } {
+    let out: Vec<Bar> = []
     let u = if scale > 0.0 { scale } else { 1.0 }
-    let full = std.f32.max(1.0, (d.thickness ?? size / 10.0) * u)
-    let thick = std.f32.floor(full) / u
     let i = from
     while i < end {
         let a = w.cells[i]
@@ -710,41 +823,45 @@ priv fn decoration_path(w: Words, d: css.Decoration, size: f32, under: bool, fro
             continue
         }
         let k = w.fonts[a.font.to_u64()]
+        let usual = size / 10.0
+        if d.thickness_font {
+            let own = txt.font_metrics(k.font).underline_thickness
+            if own > 0.0 { usual = own }
+        }
+        // A length is taken in whole pixels, the usual share of the size is not.
+        let full = std.f32.max(1.0, if d.thickness is .Some(t) { std.f32.floor(t * u + 0.5) } else { usual * u })
+        let thick = full / u
         let j = i + 1
         let wide = if a.sx == 0.0 { 0.0 } else { a.wide / a.sx }
-        let snap: f32 = 0.0
         if straight(a) {
-            while j < end && straight(w.cells[j]) && !w.cells[j].gone && w.cells[j].y == a.y && w.cells[j].font == a.font {
-                wide = w.cells[j].x + w.cells[j].wide - a.x
+            let right = a.x + a.wide
+            while j < end && straight(w.cells[j]) && !w.cells[j].gone && !w.cells[j].head {
+                a.x = std.f32.min(a.x, w.cells[j].x)
+                right = std.f32.max(right, w.cells[j].x + w.cells[j].wide)
                 j += 1
             }
-            snap = a.y
+            wide = right - a.x
         }
         let m = cell_map(a)
         if under && d.underline {
-            let top = on_pixel(snap + (d.offset ?? std.f32.max(1.0, std.f32.ceil(full / 2.0)) / u), u) - snap
+            let top = on_pixel(d.offset ?? std.f32.max(1.0, std.f32.ceil(full / 2.0)) / u, u)
             let at: f32 = 0.0
             if d.skip_ink && straight(a) {
                 for (l, r) in ink_gaps(w, i, j, a.x, a.y, top, thick, full / u, 0.5 / u) {
                     let to = on_pixel(a.x + l, u) - a.x
-                    if to > at { add_bar(mut out, at, top, to - at, thick, m) }
+                    if to > at { out.push(Bar { x: at, y: top, w: to - at, h: thick, m }) }
                     at = std.f32.max(at, on_pixel(a.x + r, u) - a.x)
                 }
             }
-            if wide > at { add_bar(mut out, at, top, wide - at, thick, m) }
+            if wide > at { out.push(Bar { x: at, y: top, w: wide - at, h: thick, m }) }
         }
-        if under && d.overline { add_bar(mut out, 0.0, on_pixel(snap - k.ascent - thick, u) - snap, wide, thick, m) }
-        if !under && d.line_through { add_bar(mut out, 0.0, on_pixel(snap - k.ascent / 3.0 - full / u / 2.0, u) - snap, wide, thick, m) }
+        if under && d.overline { out.push(Bar { x: 0.0, y: 0.0 - on_pixel(k.ascent, u) - std.f32.floor(full) / u, w: wide, h: thick, m }) }
+        if !under && d.line_through { out.push(Bar { x: 0.0, y: 0.0 - k.ascent / 3.0 - thick / 2.0, w: wide, h: thick, m }) }
         i = j
     }
     out
 }
 priv fn on_pixel(v: f32, scale: f32) -> f32 { std.f32.floor(v * scale + 0.5) / scale }
-priv fn add_bar(mut out: gfx.Path, x: f32, y: f32, w: f32, h: f32, m: [f32; 6]) {
-    let r = gfx.Path.new()
-    r.add_rect(x, y, w, h)
-    out.add(r, gfx.Matrix.css(m))
-}
 
 /// Stretches from `x0` where glyphs cross an underline by half a px of the picture, widened by `around`.
 priv fn ink_gaps(w: Words, from: u64, end: u64, x0: f32, y0: f32, top: f32, thick: f32, around: f32, half: f32) -> Vec<(f32, f32)> needs { sk.Lib } {
