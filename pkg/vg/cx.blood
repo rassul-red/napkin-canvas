@@ -130,52 +130,6 @@ priv fn href(x: Cx, id: u32) -> Option<view str> from x {
     x.t.attr(id, "xlink:href")
 }
 
-/// Value of a declaration in the `style` attribute.
-priv fn decl(x: Cx, id: u32, name: str) -> Option<view str> from x {
-    let .Some(text) = x.t.attr(id, "style") else { return .None }
-    let b: [u8] = text
-    let n = b.len()
-    let at: u64 = 0
-    let from = n
-    let to = n
-    while at < n {
-        let start = skip_ws(b, at)
-        let colon = start
-        while colon < n && b[colon] != ':' && b[colon] != ';' { colon += 1 }
-        let end = colon
-        let nest: u64 = 0
-        let quote: u8 = 0
-        while end < n {
-            let ch = b[end]
-            if quote != 0 {
-                if ch == quote { quote = 0 }
-            } else if ch == '"' || ch == '\'' {
-                quote = ch
-            } else if ch == '(' {
-                nest += 1
-            } else if ch == ')' {
-                if nest > 0 { nest -= 1 }
-            } else if ch == ';' && nest == 0 {
-                break
-            }
-            end += 1
-        }
-        if colon < end {
-            let stop = colon
-            while stop > start && is_ws(b[stop - 1]) { stop -= 1 }
-            if std.slice.eq(b[start..stop], name) {
-                from = skip_ws(b, colon + 1)
-                to = end
-                while to > from && is_ws(b[to - 1]) { to -= 1 }
-            }
-        }
-        at = end + 1
-    }
-    if from >= to { return .None }
-    let out: view str = text[from..to]
-    .Some(out)
-}
-
 /// The element with an id: the index when the caller made one, otherwise the first in the document.
 priv fn find(x: Cx, id: str) -> u32 {
     if id.is_empty() { return dom.NONE }

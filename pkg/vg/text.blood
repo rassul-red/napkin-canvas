@@ -57,6 +57,8 @@ struct Cell {
     spot: u32 = 0
     rtl: bool = false
     gone: bool = false
+    /// Stands upright in a vertical line.
+    upright: bool = false
 }
 
 @derive(Copy)
@@ -74,6 +76,9 @@ struct Words {
     ids: Vec<u16> = []
     /// Per glyph, relative to its cell.
     xy: Vec<f32> = []
+    /// How the line is turned, in degrees: 90 when it runs down, -90 when up. Until `turn_line`, cells are where they are on a
+    /// line to the right.
+    way: f32 = 0.0
 }
 
 // ---- gathering
@@ -91,9 +96,8 @@ priv fn preserves(x: Cx, id: u32) -> bool {
 
 priv fn gather(x: Cx, id: u32, up: u32, move st: css.SvgStyle, e: Env, path: u32, mut w: Words, mut space: bool) {
     let me = w.parts.len()
-    let word_of = decl(x, id, "baseline-shift") ?? word(x, id, "baseline-shift")
-    let half: f32 = if word_of == "sub" { -1.0 } else if word_of == "super" { 1.0 } else { 0.0 }
-    let shift = if half != 0.0 { 0.0 } else { x.s.px(st.baseline_shift, font_size(x, id)) ?? 0.0 }
+    let half = st.baseline_half
+    let shift = x.s.px(st.baseline_shift, font_size(x, id)) ?? 0.0
     let on = if tag_of(x, id) == "textPath" { me.to_u32() } else { path }
     w.parts.push(Part { id, up, st, e, first: w.letters.len(), end: 0, path: on, shift, half })
     let keep = preserves(x, id)
@@ -162,11 +166,12 @@ priv fn address(x: Cx, mut w: Words) {
                 }
                 let v = resolve(x, id, l, axis, e)
                 if !mark { w.letters[at].own = true }
+                // Along the line and across it.
                 match name {
-                    "x" => { w.letters[at].x = v }
-                    "y" => { w.letters[at].y = v }
-                    "dx" => { w.letters[at].dx = v }
-                    _ => { w.letters[at].dy = v }
+                    "x" => if w.way == 0.0 { w.letters[at].x = v } else { w.letters[at].y = if w.way > 0.0 { - v } else { v } }
+                    "y" => if w.way == 0.0 { w.letters[at].y = v } else { w.letters[at].x = if w.way > 0.0 { v } else { - v } }
+                    "dx" => if w.way == 0.0 { w.letters[at].dx = v } else { w.letters[at].dy = if w.way > 0.0 { - v } else { v } }
+                    _ => if w.way == 0.0 { w.letters[at].dy = v } else { w.letters[at].dx = if w.way > 0.0 { v } else { - v } }
                 }
                 at += 1
             }
@@ -228,18 +233,19 @@ priv fn dress(x: Cx, w: Words) -> Dress {
     out
 }
 
-/// The baseline `dominant-baseline` or `alignment-baseline` asks for, as a distance down.
+/// The baseline `dominant-baseline` or `alignment-baseline` asks for, as a distance down; NaN for that of the line.
 priv fn baseline_of(x: Cx, w: Words, at: u32, k: Face) -> f32 needs { sk.Lib } {
     let part: view Part = w.parts[at.to_u64()]
-    let own = decl(x, part.id, "alignment-baseline") ?? word(x, part.id, "alignment-baseline")
-    let which: str = if own.is_empty() || own == "auto" || own == "baseline" { dominant(x, w, at) } else { own.to_owned() }
+    let own = part.st.alignment_baseline
+    let which: str = if own == "auto" || own == "baseline" { dominant(x, w, at) } else { own.clone() }
     match which {
         "middle" => txt.font_metrics(k.font).x_height / 2.0
         "central" => (k.ascent - k.descent) / 2.0
         "hanging" => k.ascent * 0.8
         "mathematical" => k.ascent * 0.5
-        "text-before-edge" | "text-top" | "before-edge" => k.ascent
-        "text-after-edge" | "text-bottom" | "after-edge" | "ideographic" => - k.descent
+        "text-before-edge" | "before-edge" => k.ascent
+        "text-after-edge" | "after-edge" | "ideographic" => - k.descent
+        "auto" => NAN
         _ => 0.0
     }
 }
@@ -266,7 +272,9 @@ priv fn face_index(mut w: Words, r: txt.Run, font: sk.Font) -> u32 {
         let q = w.fonts[i].font
         if q.face.key() == font.face.key() && q.size == font.size && q.skew_x == font.skew_x && q.embolden == font.embolden && q.hinting == font.hinting { return i.to_u32() }
     }
-    w.fonts.push(Face { font, ascent: r.ascent, descent: r.descent })
+    // From the letters' own baseline, which in a vertical line is not the line's.
+    let base = if w.way == 0.0 { 0.0 } else { r.y }
+    w.fonts.push(Face { font, ascent: r.ascent - base, descent: r.descent + base })
     (w.fonts.len() - 1).to_u32()
 }
 
@@ -362,12 +370,14 @@ priv fn shape_letters(x: Cx, d: Dress, from: u64, end: u64, mut w: Words, mut f:
             let left = std.f32.min(a.x, b.x)
             let start = std.num.min(a.byte, b.byte)
             let stop = std.num.max(a.byte, b.byte)
-            let cell = Cell { spot: (before + step - 1).to_u32(), letter: at[base + start.to_u64()], end: at[base + stop.to_u64()], part, x: r.x + left, y: 0.0, wide: std.f32.abs(b.x - a.x), glyph: w.ids.len().to_u32(), glyphs: 0, font, rtl: r.rtl }
+            let cell = Cell { spot: (before + step - 1).to_u32(), letter: at[base + start.to_u64()], end: at[base + stop.to_u64()], part, x: r.x + left, y: if w.way == 0.0 { 0.0 } else { r.y }, upright: r.upright, wide: std.f32.abs(b.x - a.x), glyph: w.ids.len().to_u32(), glyphs: 0, font, rtl: r.rtl }
             while g < own.len() && own[g].0 == k.to_u32() {
                 let at = own[g].1.to_u64()
                 w.ids.push(p.ids[at])
-                w.xy.push(p.xy[at * 2] - left)
-                w.xy.push(p.xy[at * 2 + 1])
+                let (gx, gy) = (p.xy[at * 2] - left, p.xy[at * 2 + 1])
+                // Upright glyphs are turned back.
+                w.xy.push(if r.upright { - gy } else { gx })
+                w.xy.push(if r.upright { gx } else { gy })
                 cell.glyphs += 1
                 g += 1
             }
@@ -409,7 +419,7 @@ priv fn push_utf8(mut out: std.bytes.Bytes, cp: u32) {
 
 /// Everything about a `<text>` but its paint.
 priv fn words(x: Cx, id: u32, st: css.SvgStyle, e: Env, mut f: txt.Fonts) -> Words needs { sk.Lib } {
-    let w = Words {}
+    let w = Words { way: match style_of(x, id).text.mode { .Horizontal => 0.0, .SidewaysLr => -90.0, _ => 90.0 } }
     let space = true
     gather(x, id, dom.NONE, st.clone(), e, dom.NONE, mut w, mut space)
     if space && !w.letters.is_empty() {
@@ -476,8 +486,12 @@ priv fn words(x: Cx, id: u32, st: css.SvgStyle, e: Env, mut f: txt.Fonts) -> Wor
             }
             c.x += px
             let k = w.fonts[c.font.to_u64()]
-            c.y = py - raised(x, w, c.part, k) + baseline_of(x, w, c.part, k)
+            let base = baseline_of(x, w, c.part, k)
             c.turn = w.letters[c.letter.to_u64()].rotate
+            // Letters turn around the baseline of a line that runs down, which is not their own.
+            let off: (f32, f32) = if base.is_nan() { point(turn(c.turn), 0.0, c.y) } else { (0.0, base) }
+            c.x += off.0
+            c.y = py - raised(x, w, c.part, k) + off.1
             if i == first {
                 c.chunk = true
                 if anchored { c.origin = px + edge }
@@ -499,7 +513,22 @@ priv fn words(x: Cx, id: u32, st: css.SvgStyle, e: Env, mut f: txt.Fonts) -> Wor
     }
     anchor(x, mut w)
     along_paths(x, mut w, mut f)
+    turn_line(mut w)
     w
+}
+
+/// Puts the letters of a vertical line where they are.
+priv fn turn_line(mut w: Words) {
+    if w.way == 0.0 { return }
+    for i in 0..w.cells.len() {
+        let c = w.cells[i]
+        if w.parts[c.part.to_u64()].path != dom.NONE { continue }
+        let at = point(turn(w.way), c.x, c.y)
+        c.x = at.0
+        c.y = at.1
+        c.turn += w.way
+        w.cells[i] = c
+    }
 }
 
 /// `textLength` of one part.
@@ -642,6 +671,9 @@ priv fn cell_map(c: Cell) -> [f32; 6] {
     mul(m, [c.sx, 0.0, 0.0, 1.0, 0.0, 0.0])
 }
 
+/// The space of its glyphs.
+priv fn glyph_map(c: Cell) -> [f32; 6] { if c.upright { mul(cell_map(c), turn(-90.0)) } else { cell_map(c) } }
+
 priv fn cell_box(w: Words, c: Cell) -> layout.Rect {
     let k = w.fonts[c.font.to_u64()]
     let r = layout.Rect { x: 0.0, y: - k.ascent, w: if c.sx == 0.0 { 0.0 } else { c.wide / c.sx }, h: k.ascent + k.descent }
@@ -662,7 +694,7 @@ priv fn cells_path(w: Words, from: u64, end: u64) -> gfx.Path needs { sk.Lib } {
     for i in from..end {
         let c = w.cells[i]
         if c.gone { continue }
-        let m = cell_map(c)
+        let m = glyph_map(c)
         let .Some(l) = txt.Letters.open(w.fonts[c.font.to_u64()].font.to_gfx()) else { continue }
         for g in c.glyph.to_u64()..(c.glyph + c.glyphs).to_u64() {
             let one = gfx.Path.new()
@@ -673,7 +705,7 @@ priv fn cells_path(w: Words, from: u64, end: u64) -> gfx.Path needs { sk.Lib } {
     out
 }
 
-priv fn straight(c: Cell) -> bool { c.turn == 0.0 && c.sx == 1.0 }
+priv fn straight(c: Cell) -> bool { c.turn == 0.0 && c.sx == 1.0 && !c.upright }
 
 /// Tells a PDF what the glyphs of those cells say.
 priv fn note_cells(mut c: gfx.Canvas, w: Words, from: u64, end: u64) {
@@ -749,7 +781,7 @@ priv fn coat_plain(mut c: gfx.Canvas, x: Cx, w: Words, k: u64, from: u64, end: u
             draw_straight(mut c, x, w, from, end, whole)
             for i in from..end {
                 let a = w.cells[i]
-                let m = cell_map(a)
+                let m = glyph_map(a)
                 if a.gone || straight(a) || !invertible(m) { continue }
                 let p = whole.clone()
                 if !(paint is .Color(_)) {
@@ -872,17 +904,18 @@ priv fn decorate(mut c: gfx.Canvas, x: Cx, w: Words, k: u64, around: Vec<u32>, f
     let e = w.parts[if painter == dom.NONE { 0 } else { painter.to_u64() }].e
     let st = if painter == dom.NONE { svg_style_of(x, around[0]).to_owned() } else { w.parts[painter.to_u64()].st.clone() }
     let id = if painter == dom.NONE { around[0] } else { w.parts[painter.to_u64()].id }
+    let order: str = w.parts[k].st.paint_order.clone()
     // Those of inner elements lie on those of outer ones.
     let i = around.len()
     while i > 0 {
         i -= 1
-        decorate_as(mut c, x, w, style_of(x, around[i]).decoration, id, st, e, size, from, end, under, box, mut f)
+        decorate_as(mut c, x, w, style_of(x, around[i]).decoration, id, st, order, e, size, from, end, under, box, mut f)
     }
     i = way.len()
     while i > 0 {
         i -= 1
         let own = w.parts[way[i].to_u64()].id
-        if has_lines(x, own) { decorate_as(mut c, x, w, style_of(x, own).decoration, id, st, e, size, from, end, under, box, mut f) }
+        if has_lines(x, own) { decorate_as(mut c, x, w, style_of(x, own).decoration, id, st, order, e, size, from, end, under, box, mut f) }
     }
 }
 /// An element that is only its contents decorates nothing.
@@ -890,11 +923,11 @@ priv fn has_lines(x: Cx, id: u32) -> bool {
     let d = style_of(x, id).decoration
     !(style_of(x, id).outside is .Contents) && (d.underline || d.overline || d.line_through)
 }
-/// The lines `d` with the paint of `id`.
-priv fn decorate_as(mut c: gfx.Canvas, x: Cx, w: Words, d: css.Decoration, id: u32, st: css.SvgStyle, e: Env, size: f32, from: u64, end: u64, under: bool, box: Option<layout.Rect>, mut f: txt.Fonts) needs { sk.Lib } {
+/// The lines `d` with the paint of `id`; `order` is that of the text.
+priv fn decorate_as(mut c: gfx.Canvas, x: Cx, w: Words, d: css.Decoration, id: u32, st: css.SvgStyle, order: str, e: Env, size: f32, from: u64, end: u64, under: bool, box: Option<layout.Rect>, mut f: txt.Fonts) needs { sk.Lib } {
     if !(if under { d.underline || d.overline } else { d.line_through }) { return }
     let bars = decoration_bars(w, d, size, under, from, end, scale_of(e.m) * x.target.scale)
-    for step in order_of(st.paint_order) {
+    for step in order_of(order) {
         if step == 0 && brush(x, st.fill, st.fill_opacity, box, PLAIN, e, mut f) is .Paint(q) {
             let p = gfx.Path.new()
             for b in bars {
