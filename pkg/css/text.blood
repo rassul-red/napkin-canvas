@@ -179,6 +179,7 @@ priv fn line_style_text(v: LineStyle) -> str {
     match v {
         .None => "none"
         .Hidden => "hidden"
+        .Auto => "auto"
         .Solid => "solid"
         .Dashed => "dashed"
         .Dotted => "dotted"

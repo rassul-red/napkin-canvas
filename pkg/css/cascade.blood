@@ -1149,7 +1149,7 @@ priv fn finish(mut e: Eng, t: dom.Tree, mut f: Flow, at: u32, depth: u32) {
             if on != NONE { e.out.scrollers[k].live_buttons[i] = generate(mut e, t, mut f, on, at, .NextBlock, depth) }
         }
     }
-    close_counters(mut f, depth)
+    close_counters(mut f, at, depth)
 }
 /// Runs the counters of a pseudo-element and gives it its content; a style of its own when that
 /// depends on the place.

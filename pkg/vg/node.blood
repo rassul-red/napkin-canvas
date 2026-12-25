@@ -120,7 +120,7 @@ priv fn one_paint(x: Cx, id: u32, st: css.SvgStyle) -> bool {
 }
 
 priv fn content(mut c: gfx.Canvas, x: Cx, id: u32, st: css.SvgStyle, alpha: f32, e: Env, mut f: txt.Fonts) needs { sk.Lib } {
-    let lined = style_of(x, id).outline.width > 0.0
+    let lined = css.outline_width(style_of(x, id)) > 0.0
     let n: i32 = if lined { c.save() } else { 0 }
     match tag_of(x, id) {
         "g" | "a" => children(mut c, x, id, st, e, mut f)

@@ -179,8 +179,11 @@ pub enum GridLine {
     SpanNamed { name: str, count: u32 }
 }
 
+/// How wide the line around a box is drawn: `outline: auto` has a width of its own.
+pub fn outline_width(s: Style) -> f32 { if s.outline.style is .Auto { 2.0 * std.f32.max(1.0, s.zoom) } else { s.outline.width } }
+
 @derive(Copy, Eq, Show)
-pub enum LineStyle { None, Hidden, Solid, Dashed, Dotted, Double, Groove, Ridge, Inset, Outset }
+pub enum LineStyle { None, Hidden, Auto, Solid, Dashed, Dotted, Double, Groove, Ridge, Inset, Outset }
 @derive(Copy, Eq, Show)
 pub struct Edge {
     /// Used width: 0 when the style is none or hidden.
@@ -1252,6 +1255,8 @@ pub fn Styles.view_box(s: Styles, st: Style, w: f32, h: f32) -> Option<[f32; 4]>
     if vw > 0.0 && vh > 0.0 { .Some([x, y, vw, vh]) } else { .None }
 }
 
+/// Padding of a style on `side`: a `calc()` that comes out negative is none.
+pub fn Styles.pad(s: Styles, st: u64, side: u64, basis: f32) -> f32 { std.f32.max(0.0, s.px(s.all[st].padding[side], basis) ?? 0.0) }
 /// px of a length against `basis`; `.None` for auto and the content keywords, and for a
 /// percentage of an indefinite (NaN) basis.
 pub fn Styles.px(s: Styles, l: Len, basis: f32) -> Option<f32> {
