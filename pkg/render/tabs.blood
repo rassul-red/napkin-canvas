@@ -147,13 +147,16 @@ pub fn draw_tab_strip(mut c: gfx.Canvas, s: TabStrip, mut ui: Ui) -> Vec<HudHitT
     }
     c.restore()
 
-    let plus: SkRect = SkRect.of(s.row.plus)
-    let hot: bool = is_at(s.hovered, TAB_NEW)
-    if hot { put_rrect(mut c, plus, 7.0, gfx.Paint.fill(theme.text.fade(0.08))) }
-    let line: gfx.Paint = round_stroke(if hot { theme.text } else { theme.text_muted }, 1.5)
-    c.draw_line(plus.cx() - 5.0, plus.cy(), plus.cx() + 5.0, plus.cy(), line)
-    c.draw_line(plus.cx(), plus.cy() - 5.0, plus.cx(), plus.cy() + 5.0, line)
-    out.push(hit(TAB_NEW, plus))
+    // The home screen is where boards are opened already.
+    if s.front.is_some() {
+        let plus: SkRect = SkRect.of(s.row.plus)
+        let hot: bool = is_at(s.hovered, TAB_NEW)
+        if hot { put_rrect(mut c, plus, 7.0, gfx.Paint.fill(theme.text.fade(0.08))) }
+        let line: gfx.Paint = round_stroke(if hot { theme.text } else { theme.text_muted }, 1.5)
+        c.draw_line(plus.cx() - 5.0, plus.cy(), plus.cx() + 5.0, plus.cy(), line)
+        c.draw_line(plus.cx(), plus.cy() - 5.0, plus.cx(), plus.cy() + 5.0, line)
+        out.push(hit(TAB_NEW, plus))
+    }
     if s.menu is .Some(index) && index < s.labels.len() { draw_tab_menu(s, mut c, mut ui, tab_rect(s, index), mut out) }
     out
 }

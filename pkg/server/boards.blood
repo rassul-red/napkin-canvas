@@ -154,6 +154,14 @@ priv fn drop_arrival(move unsent: std.sync.SendError<AppState>) {
 /// Puts the board `id` in front: it answers those who name none.
 pub fn Boards.show(b: Boards, id: str) { std.sync.Shared.with_mutex(b.table) { mut t => if position(t, id).is_some() { t.front = id.clone() } } }
 
+/// Reads the artboards of the board `id` ahead, so that an agent's first look at one does not wait
+/// for that.
+pub fn Boards.warm(b: Boards, id: str) needs { std.sys.Fs } {
+    let .Ok(state) = move (try b.pick(.Some(id.clone()))) else { return }
+    state.warm_up()
+    state.release()
+}
+
 /// Closes the board `id`. Its waits end, and whoever names it is told that it is closed. What it has
 /// still to do for calls that are running is done.
 pub fn Boards.close(b: Boards, id: str) {
