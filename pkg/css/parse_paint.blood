@@ -675,27 +675,36 @@ priv fn plus(mut d: Db, a: V, b: V) -> V {
     .Calc(d.exprs.len().to_u32() - 1)
 }
 
-/// What `will-change` does ahead of the change: 1 a stacking context, 2 a containing block for
-/// everything inside, 4 a plane as a transform has, 8 a root for `backdrop-filter`.
+/// What `will-change` does ahead of the change: 1 a stacking context and a group, 2 a containing block for
+/// everything inside, 4 a plane as a transform has, 8 a root for `backdrop-filter`, 16 a layer on whole px,
+/// 32 a containing block even as an inline box, 64 one for `position: absolute`, 128 a stacking context
+/// where `z-index` counts, 256 one that does not flatten 3D.
 priv fn will_change(mut d: Db) -> V fails { Bad } {
-    let stacks = false
-    let holds = false
-    let moves = false
-    let effect = false
-    let lands = false
+    let bits = 0u32
     while !done(d) {
-        let w = kw_here(d)
-        moves = moves || (w is .Transform | .Translate | .Rotate | .Scale | .Perspective)
-        lands = lands || (w is .Transform | .Rotate | .Scale | .Perspective)
-        holds = holds || (w is .Transform | .Perspective | .Translate | .Rotate | .Scale | .Filter | .BackdropFilter | .Contain)
-        effect = effect || (w is .Opacity | .Filter | .BackdropFilter | .MixBlendMode | .Mask | .MaskImage | .ClipPath)
-        stacks = stacks || effect || (w is .Isolation | .ZIndex | .Position | .Contain)
-        if !(peek(d).kind is .Ident | .Comma) {
-            fail Bad {}
+        let t = peek(d)
+        if !(t.kind is .Ident | .Comma) { fail Bad {} }
+        if t.kind == .Ident {
+            bits = bits | match prop_of(tok_text(d, t)) {
+                P_TRANSFORM | P_ROTATE | P_SCALE | P_PERSPECTIVE => 2 | 4 | 16
+                P_TRANSLATE => 2 | 4
+                P_TRANSFORM_STYLE | P_OFFSET | P_OFFSET_PATH | P_OFFSET_POSITION | P_CONTAIN => 2 | 256
+                P_FILTER | P_BACKDROP_FILTER => 1 | 2 | 8 | 32
+                P_OPACITY => 1 | 8
+                P_MIX_BLEND_MODE | P_MASK | P_MASK_IMAGE | P_CLIP_PATH => 8 | 256
+                P_ISOLATION | P_WEBKIT_BOX_REFLECT => 256
+                P_POSITION => 64 | 256
+                P_Z_INDEX => 128
+                P_IGNORED | P_NONE => {
+                    let name = std.text.ascii_lower_str(std.text.from_utf8_lossy(tok_text(d, t)))
+                    if name == "view-transition-name" || name.starts_with("-webkit-mask-box-image") { 256 } else { 0 }
+                }
+                _ => 0
+            }
         }
         d.at += 1
     }
-    .Num((if stacks { 1.0 } else { 0.0 }) + (if holds { 2.0 } else { 0.0 }) + (if moves { 4.0 } else { 0.0 }) + (if effect { 8.0 } else { 0.0 }) + (if lands { 16.0 } else { 0.0 }))
+    .Num(bits.to_f32())
 }
 /// `contain` as bits.
 priv fn contain(mut d: Db) -> V fails { Bad } {

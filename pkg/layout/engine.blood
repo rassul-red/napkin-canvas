@@ -373,7 +373,7 @@ priv struct Held {
     sizes: Vec<f32> = []
 }
 
-/// A text piece inside a relatively positioned inline box. The parts of an element's generated content
+/// A text piece inside an inline box that is relatively positioned or sticky. The parts of an element's generated content
 /// have its id, and differ by style.
 @derive(Copy, Eq)
 priv struct Moved {

@@ -959,7 +959,7 @@ priv fn group_for(e: Eng, doc: Doc, at: u32) -> u32 {
         if e.out.all[k].outside != .Contents && found == NONE {
             let fixes = !e.out.all[k].transforms.is_empty() || !e.out.all[k].filters.is_empty() || !e.out.all[k].backdrop.is_empty() || e.out.all[k].perspective.is_some() || e.out.all[k].preserve_3d || e.out.all[k].holds_all || e.out.all[k].contain & (CONTAIN_LAYOUT | CONTAIN_PAINT) != 0
             let root = doc.elems[p.to_u64()].parent == NONE
-            if fixes || !(how is .Absolute | .Fixed) || how is .Absolute && (root || !(e.out.all[k].position is .Static)) {
+            if fixes || !(how is .Absolute | .Fixed) || how is .Absolute && (root || e.out.all[k].holds_abs || !(e.out.all[k].position is .Static)) {
                 how = e.out.all[k].position
                 if e.out.scroller_of(p) is .Some(i) && e.out.scrollers[i].group != NONE { found = i.to_u32() }
             }

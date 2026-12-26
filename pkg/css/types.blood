@@ -917,6 +917,14 @@ pub struct Style {
     zoom: f32 = 1.0
     /// `will-change` makes it the containing block of everything inside.
     holds_all: bool = false
+    /// The same where it is an inline box, which a transform does nothing to.
+    holds_spans: bool = false
+    /// `will-change: position`: the containing block of what is positioned absolutely.
+    holds_abs: bool = false
+    /// `will-change: z-index`: a stacking context where `z-index` counts.
+    ordered: bool = false
+    /// `will-change` makes it a stacking context, but not a group of its own in a 3D scene.
+    stacks: bool = false
     /// `will-change` names an effect that keeps `backdrop-filter` inside from seeing further out.
     holds_backdrop: bool = false
     /// `will-change: transform`: treated as an element with a transform that does nothing.
