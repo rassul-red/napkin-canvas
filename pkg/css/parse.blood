@@ -284,7 +284,8 @@ priv fn longhand_value(mut d: Db, p: u16) -> V fails { Bad } {
         }
         P_MARKER_START | P_MARKER_MID | P_MARKER_END => url_or_none(mut d)?
         P_COLOR_INTERPOLATION_FILTERS => one_of(mut d, [.Auto, .Srgb, .Linearrgb])?
-        P_DOMINANT_BASELINE => one_of(mut d, [.Auto, .Alphabetic, .Ideographic, .Middle, .Central, .Mathematical, .Hanging, .TextTop, .TextBottom, .TextAfterEdge, .TextBeforeEdge, .UseScript, .NoChange, .ResetSize])?
+        P_DOMINANT_BASELINE => one_of(mut d, [.Auto, .Alphabetic, .Ideographic, .Middle, .Central, .Mathematical, .Hanging, .TextAfterEdge, .TextBeforeEdge, .UseScript, .NoChange, .ResetSize])?
+        P_ALIGNMENT_BASELINE => one_of(mut d, [.Auto, .Baseline, .Alphabetic, .Ideographic, .Middle, .Central, .Mathematical, .Hanging, .TextAfterEdge, .TextBeforeEdge, .AfterEdge, .BeforeEdge])?
         P_BASELINE_SHIFT => if one_of_or(mut d, [.Baseline, .Sub, .Super]) is .Some(v) { v } else { svg_length(mut d, true)? }
         P_VECTOR_EFFECT => one_of(mut d, [.None, .NonScalingStroke])?
         P_COLOR_INTERPOLATION => one_of(mut d, [.Auto, .Srgb, .Linearrgb])?

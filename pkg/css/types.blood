@@ -1105,7 +1105,10 @@ pub struct SvgStyle {
     /// start, middle, end
     text_anchor: i32 = 0
     dominant_baseline: str = "auto"
+    alignment_baseline: str = "auto"
     baseline_shift: Len = .Px(0.0)
+    /// 1 for `super`, -1 for `sub`: half the height of the font, up or down.
+    baseline_half: f32 = 0.0
     paint_order: str = "normal"
     non_scaling_stroke: bool = false
     /// `url(#id)` references, as ids; empty for none.
@@ -1148,6 +1151,8 @@ pub struct Styles {
     page_crops: bool = false
     /// By `dom` node id.
     entries: Vec<Entry>
+    /// For SVG elements as a `<use>` shows them, where selectors may find something else.
+    copies: Map<u32, Entry> = Map.new()
     all: Vec<Style>
     svg: Vec<SvgStyle>
     /// Programs of `Len.Calc`.
