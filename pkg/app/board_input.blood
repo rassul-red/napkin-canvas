@@ -305,10 +305,13 @@ fn BoardView.on_key(mut v: BoardView, mut ui: render.Ui, event: mac.KeyEvent) ne
         return
     }
     if !pressed || key.is_empty() || (key == "Escape" && v.close_menus()) { return }
+    // Held down, Cmd+V pastes once.
+    if event.repeat && held.meta && key == "v" { return }
     v.on_shortcut(mut ui, key, held.meta, held.shift, held.alt)
 }
 
 fn BoardView.on_shortcut(mut v: BoardView, mut ui: render.Ui, key: str, primary: bool, shift: bool, alt: bool) needs { AppServices } {
+    if primary && key == "v" && !shift && !alt && !v.is_typing() { return v.paste(mut ui) }
     let undo = primary && key == "z" && !shift
     let redo = primary && ((key == "z" && shift) || key == "y")
     let jump = (undo || redo) && v.it.active_artboard_id.is_none()

@@ -117,6 +117,7 @@ pub extern service Kit {
     fn find_owned(to: Obj, s: Sel, a: Owned) -> Option<Obj> = "objc_msgSend"
     fn find_u64(to: Obj, s: Sel, a: u64) -> Option<Obj> = "objc_msgSend"
     fn own_obj(to: Obj, s: Sel, a: Obj) -> Owned = "objc_msgSend"
+    fn find_u64_obj(to: Obj, s: Sel, a: u64, b: Obj) -> Option<Obj> = "objc_msgSend"
     fn find_u64_bool(to: Obj, s: Sel, a: u64, b: bool) -> Option<Obj> = "objc_msgSend"
     fn get(to: Obj, s: Sel) -> Obj = "objc_msgSend"
     fn get_real(to: Obj, s: Sel, move a: Real) -> Obj = "objc_msgSend"
@@ -278,6 +279,9 @@ pub extern service Kit {
     @objc_class("NSToolbar") fn ns_toolbar() -> Obj
     @objc_class("NSAppearance") fn ns_appearance() -> Obj
     @objc_class("NSUserDefaults") fn ns_defaults() -> Obj
+    @objc_class("NSBitmapImageRep") fn ns_bitmap() -> Obj
+    @objc_class("NSDateFormatter") fn ns_date_formatter() -> Obj
+    @objc_class("NSLocale") fn ns_locale() -> Obj
 
     // -- constants --
     @c_symbol("kCFRunLoopCommonModes") fn common_modes() -> std.ffi.Ptr<Obj>

@@ -240,6 +240,7 @@ priv fn content_type(path: str) -> str {
         "gif" => "image/gif"
         "webp" => "image/webp"
         "avif" => "image/avif"
+        "bmp" => "image/bmp"
         "svg" => "image/svg+xml"
         "html" | "htm" => "text/html; charset=utf-8"
         "css" => "text/css; charset=utf-8"

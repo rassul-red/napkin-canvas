@@ -231,7 +231,7 @@ priv fn is_html(path: str) -> bool {
 
 priv fn is_image(path: str) -> bool {
     let ext = extension(path)
-    ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "gif" || ext == "webp" || ext == "avif" || ext == "svg"
+    ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "gif" || ext == "webp" || ext == "avif" || ext == "bmp" || ext == "svg"
 }
 
 priv fn is_url(raw: str) -> bool {

@@ -63,10 +63,11 @@ priv fn le(bytes: [u8], at: u64, len: u64) -> Option<u32> {
     .Some(out)
 }
 
-/// Pixel size of a PNG, GIF, JPEG, WebP or SVG image.
+/// Pixel size of a PNG, GIF, JPEG, WebP, BMP or SVG image, the way up it is shown.
 priv fn image_size(bytes: [u8]) -> Option<[u32; 2]> {
     let size = raw_image_size(bytes)?
-    if size[0] > 0 && size[1] > 0 { .Some(size) } else { .None }
+    if size[0] == 0 || size[1] == 0 { return .None }
+    .Some(if pix.orientation_of(bytes) > 4 { [size[1], size[0]] } else { size })
 }
 
 priv fn raw_image_size(bytes: [u8]) -> Option<[u32; 2]> {
@@ -83,6 +84,11 @@ priv fn raw_image_size(bytes: [u8]) -> Option<[u32; 2]> {
             0x56503858 => .Some([le(bytes, 24, 3)? + 1, le(bytes, 27, 3)? + 1])
             _ => .None
         }
+    }
+    if starts_with_bytes(bytes, "BM") {
+        // Rows from the top down are said by a height below zero.
+        let h = le(bytes, 22, 4)?
+        return .Some([le(bytes, 18, 4)?, if h > 0x7fff_ffff { (0xffff_ffff - h) + 1 } else { h }])
     }
     let head = std.bytes.Bytes.new()
     head.push_bytes(bytes[..std.num.min(bytes.len(), 4096)])
@@ -148,6 +154,14 @@ test "image sizes" {
     assert image_size(gif) == .Some([10, 5])
     let jpeg: Vec<u8> = [0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 0x11, 8, 0, 9, 0, 7, 3]
     assert image_size(jpeg) == .Some([7, 9])
+    // As a phone held upright takes it: EXIF turns it by a quarter.
+    let turned: Vec<u8> = [
+        0xff, 0xd8, 0xff, 0xe1, 0, 34, 0x45, 0x78, 0x69, 0x66, 0, 0, 0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0,
+        0, 0, 0, 0, 0xff, 0xc0, 0, 0x11, 8, 0, 9, 0, 7, 3,
+    ]
+    assert image_size(turned) == .Some([9, 7])
+    let bmp: Vec<u8> = [0x42, 0x4d, 0, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0, 7, 0, 0, 0, 0xfb, 0xff, 0xff, 0xff]
+    assert image_size(bmp) == .Some([7, 5])
     assert image_size(std.bytes.of_str("<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 480\"></svg>")) == .Some([640, 480])
     assert image_size(std.bytes.of_str("<svg width=\"120px\" height=\"30\" xmlns=\"http://www.w3.org/2000/svg\"/>")) == .Some([120, 30])
     assert image_size(std.bytes.of_str("nope")).is_none()

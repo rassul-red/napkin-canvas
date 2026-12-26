@@ -56,7 +56,10 @@ priv fn size_of_image(file: str) -> Option<[u32; 2]> needs { std.sys.Fs } {
     image_size(bytes)
 }
 
-/// On-board size of an image card: as for artboards, 480 wide (less for tall images).
+/// On-board size of an image card for a picture file.
+pub fn picture_frame(bytes: [u8]) -> (f64, f64) { image_frame(image_size(bytes)) }
+
+/// As for artboards, 480 wide (less for tall images).
 priv fn image_frame(size: Option<[u32; 2]>) -> (f64, f64) { model.artboard_frame(size ?? [320, 240]) }
 
 priv fn card_update(ctx: Ctx, input: Input) -> str needs { OpServices } fails { ServerError } {

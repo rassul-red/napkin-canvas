@@ -1,0 +1,163 @@
+/// Pictures pasted onto the board.
+namespace app
+
+/// The most a pasted picture may take.
+priv const MOST_PICTURE: u64 = 50 * 1024 * 1024
+/// The most files of one paste. They are copied while the window waits.
+priv const MOST_FILES: u64 = 100
+priv const PASTED_GAP: f64 = 20.0
+/// How far a picture is moved off one that lies exactly where it would go.
+priv const PASTED_STEP: f64 = 24.0
+
+/// Cmd+V while no text is being edited.
+fn BoardView.paste(mut v: BoardView, mut ui: render.Ui) needs { AppServices } {
+    if v.it.drag.is_some() { return }
+    let files = mac.clipboard_files()
+    if !files.is_empty() { return v.paste_files(mut ui, files) }
+    match move mac.clipboard_picture(MOST_PICTURE) {
+        .Png(png) => v.paste_picture(mut ui, png, mac.local_time() ?? "${model.now_ms()}")
+        .TooLarge => v.show_toast("Not pasted: the picture is larger than 50 MB")
+        .None => {}
+    }
+}
+
+/// `when` becomes part of the file's name.
+fn BoardView.paste_picture(mut v: BoardView, mut ui: render.Ui, png: [u8], when: str) needs { AppServices } {
+    match move v.keep_picture("pasted-$when.png", png) {
+        .Ok(card) => v.put_pictures(mut ui, [card])
+        .Err(why) => v.show_toast("Not pasted: $why")
+    }
+}
+
+fn BoardView.paste_files(mut v: BoardView, mut ui: render.Ui, files: [str]) needs { AppServices } {
+    if files.len() > MOST_FILES { return v.show_toast("Not pasted: ${files.len()} files, and $MOST_FILES at once is the most") }
+    let cards: Vec<model.CardAddInput> = []
+    let refused: Vec<str> = []
+    for file in files {
+        match move v.take_file(file) {
+            .Ok(card) => cards.push(card)
+            .Err(why) => refused.push(why)
+        }
+    }
+    v.put_pictures(mut ui, cards)
+    if refused.is_empty() { return }
+    v.show_toast(if files.len() == 1 { "Not pasted: ${refused[0]}" } else { "${refused.len()} of ${files.len()} not pasted: ${refused[0]}" })
+}
+
+/// The card for a copied file, which goes into the board's folder unless it is there already.
+fn BoardView.take_file(mut v: BoardView, file: str) -> Result<model.CardAddInput, str> needs { AppServices } {
+    let name = file_name(file) ?? file.clone()
+    if !is_drawn(name) { return .Err("$name is not a PNG, JPEG, WebP, GIF, BMP or SVG picture") }
+    let real = canonical(file)
+    let info = std.sys.Fs.stat(real) catch { _ => return .Err("$name cannot be read") }
+    if !(info.kind is .File) { return .Err("$name cannot be read") }
+    if info.len > MOST_PICTURE { return .Err("$name is larger than 50 MB") }
+    let bytes = std.sys.Fs.read(real) catch { _ => return .Err("$name cannot be read") }
+    if !real.starts_with("${canonical(v.folder)}/") { return v.keep_picture(name, bytes) }
+    if v.manager.can_show(real) { .Ok(picture_card(real, bytes)) } else { .Err("$name is damaged") }
+}
+
+/// Writes a picture into `images` in the board's folder, never over a file that is there.
+fn BoardView.keep_picture(mut v: BoardView, name: str, bytes: [u8]) -> Result<model.CardAddInput, str> needs { AppServices } {
+    let dir = std.path.join(v.folder, "images")
+    std.sys.Fs.make_dir_all(dir) catch { _ => return .Err("the folder ${v.short_path(dir)} cannot be made") }
+    let path = std.path.join(canonical(dir), free_name(dir, name))
+    std.sys.Fs.write_atomic(path, bytes) catch { _ => return .Err("$name cannot be saved in ${v.short_path(dir)}") }
+    if v.manager.can_show(path) { return .Ok(picture_card(path, bytes)) }
+    std.sys.Fs.remove(path) ?? ()
+    .Err("$name is damaged")
+}
+
+priv fn picture_card(path: str, bytes: [u8]) -> model.CardAddInput {
+    let (w, h) = server.picture_frame(bytes)
+    model.CardAddInput {
+        kind: .Image, w: .Some(w), h: .Some(h), exact: true, image: .Some(path.clone()),
+        title: .Some(name_parts(file_name(path) ?? "").0),
+    }
+}
+
+/// Puts new cards around the pointer, or in the middle of the view while it is elsewhere, and
+/// selects them. One step of undo; the files stay.
+fn BoardView.put_pictures(mut v: BoardView, mut ui: render.Ui, cards: Vec<model.CardAddInput>) needs { AppServices } {
+    if cards.is_empty() { return }
+    let open = v.before()
+    let cmds = v.it.exit_artboard_edit()
+    v.follow(mut ui, cmds, open)
+
+    let columns: u64 = 1
+    while columns * columns < cards.len() { columns += 1 }
+    let (places, width, height) = in_rows(cards, columns)
+    let on_board = v.cursor_shown.is_some() && render.hud_hit_test(v.targets, v.cursor).is_none()
+    let (w, h) = viewport()
+    let middle = v.it.screen_to_world(if on_board { v.cursor } else { model.Point.new(w / 2.0, h / 2.0) })
+    let corner = model.Point.new(std.f64.round(middle.x - width / 2.0), std.f64.round(middle.y - height / 2.0))
+    while v.board.cards.any({ c => c.x == corner.x && c.y == corner.y }) {
+        corner.x += PASTED_STEP
+        corner.y += PASTED_STEP
+    }
+
+    let before = v.board.clone()
+    let sheet = model.next_sheet_number(before)
+    let ids: Vec<str> = []
+    for i in 0..cards.len() {
+        let input = cards[i].clone()
+        input.x = .Some(corner.x + places[i].x)
+        input.y = .Some(corner.y + places[i].y)
+        input.code = .Some(model.sheet_code(sheet, i))
+        let card = v.board.add_card(input, .None) catch { why => return v.show_toast("Not pasted: $why") }
+        ids.push(card.id.clone())
+    }
+    v.history.push(model.BoardStep.between(before, v.board))
+    v.record_undo(.Board)
+    v.save_board()
+    v.it.selected_cards = ids
+    v.publish_selection()
+    mac.request_redraw()
+}
+
+/// Where cards go in rows of `columns`, and how large that is as a whole.
+priv fn in_rows(cards: [model.CardAddInput], columns: u64) -> (Vec<model.Point>, f64, f64) {
+    let places: Vec<model.Point> = []
+    let (x, y, tall, width): (f64, f64, f64, f64) = (0.0, 0.0, 0.0, 0.0)
+    for i in 0..cards.len() {
+        if i > 0 && i % columns == 0 {
+            y += tall + PASTED_GAP
+            x = 0.0
+            tall = 0.0
+        }
+        places.push(model.Point.new(x, y))
+        let (w, h) = (cards[i].w ?? 0.0, cards[i].h ?? 0.0)
+        width = std.f64.max(width, x + w)
+        tall = std.f64.max(tall, h)
+        x += w + PASTED_GAP
+    }
+    (places, width, y + tall)
+}
+
+/// Whether an image card draws files of this kind.
+priv fn is_drawn(name: str) -> bool {
+    match name_parts(name).1 {
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "svg" => true
+        _ => false
+    }
+}
+
+/// `name`, or `name` with the first number after it that no file in `dir` has.
+priv fn free_name(dir: str, name: str) -> str needs { std.sys.Fs } {
+    let stem = name_parts(name).0
+    let free = name.clone()
+    let n: u64 = 2
+    while (try std.sys.Fs.stat(std.path.join(dir, free))).is_ok() {
+        free = "$stem-$n${name[stem.len()..]}"
+        n += 1
+    }
+    free
+}
+
+/// `Photo.PNG` as `Photo` and `png`.
+priv fn name_parts(name: str) -> (str, str) {
+    let dot = name.len()
+    for i in 1..name.len() { if name.byte(i) == '.' { dot = i } }
+    if dot + 1 >= name.len() { return (name.clone(), "") }
+    (name[..dot].clone(), std.text.lower(name[dot + 1..].clone()))
+}

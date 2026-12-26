@@ -80,6 +80,7 @@ Artboards are drawn, never executed: no JavaScript runs, and nothing is loaded f
 | Shortcut | What it does |
 |---|---|
 | `Cmd+Z` and `Cmd+Shift+Z` | Undo and redo |
+| `Cmd+V` | Paste a picture, or picture files copied in Finder (PNG, JPEG, WebP, GIF, BMP, SVG, up to 50 MB each). They land at the pointer, and the files go into `images` in the board's folder, where your pages can use them. Undo removes the card and keeps the file |
 | `Cmd+A` | Select every card |
 | `Cmd+E` | Export the deck as a PDF ([modes](CLI.md#pdf-export)) |
 | `Cmd+Shift+L` | Change between light and dark |

@@ -500,6 +500,11 @@ fn ArtboardManager.sync_image(mut m: ArtboardManager, card: model.Card) -> bool
     true
 }
 
+/// Whether an image card can draw the file.
+fn ArtboardManager.can_show(mut m: ArtboardManager, path: str) -> bool needs { sk.Lib, std.sys.Fs } {
+    (try m.cache.load_image_cached(path)).is_ok()
+}
+
 fn ArtboardManager.set_card_image(mut m: ArtboardManager, id: str, image: render.CardImage) needs { sk.Lib } {
     image.retain()
     m.drop_card_image(id)

@@ -215,7 +215,7 @@ priv fn html_file(ctx: Ctx, raw: str) -> str needs { std.sys.Fs } fails { Server
 priv fn image_ref(ctx: Ctx, raw: str) -> str needs { std.sys.Fs } fails { ServerError } {
     if is_url(raw) { return raw.trim().clone() }
     let file = resolve_file(ctx, raw)?
-    if !is_image(file) { fail ServerError.bad_request("$file is not an image (png, jpg, gif, webp, avif or svg)") }
+    if !is_image(file) { fail ServerError.bad_request("$file is not an image (png, jpg, gif, webp, avif, bmp or svg)") }
     file
 }
 

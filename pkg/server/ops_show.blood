@@ -76,7 +76,7 @@ priv fn media_name(filename: str) -> str needs { std.sys.Random } fails { Server
     while cleaned.starts_with(".") || cleaned.starts_with("-") { cleaned = cleaned[1..].clone() }
     cleaned = cleaned.replace("..", ".")
     if cleaned.is_empty() || !(is_image(cleaned) || is_html(cleaned)) {
-        fail ServerError.bad_request("filename ${debug_str(filename)} needs an image or .html extension (png, jpg, gif, webp, avif, svg, html)")
+        fail ServerError.bad_request("filename ${debug_str(filename)} needs an image or .html extension (png, jpg, gif, webp, avif, bmp, svg, html)")
     }
     "${fresh_hex()[..8]}-$cleaned"
 }
@@ -125,7 +125,7 @@ priv fn item_media(ctx: Ctx, item: ShowItem, index: u64, mut written: Vec<str>) 
         let (w, h) = model.artboard_frame(viewport)
         return Placed { title: page.title ?? file_stem(file), media: .Page { html_path: file, viewport, revision: page.revision }, w, h }
     }
-    if !is_image(file) { fail ServerError.bad_request("$file is neither an .html page nor an image (png, jpg, gif, webp, avif, svg)") }
+    if !is_image(file) { fail ServerError.bad_request("$file is neither an .html page nor an image (png, jpg, gif, webp, avif, bmp, svg)") }
     let (w, h) = image_frame(size_of_image(file))
     Placed { title: file_stem(file), media: .Image(file), w, h }
 }

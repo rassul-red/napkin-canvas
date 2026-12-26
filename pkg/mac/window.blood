@@ -315,12 +315,15 @@ priv fn fill_drawable(color: ClearColor) -> bool needs { Sys } {
 
 // -- clipboard --
 
-priv fn clipboard() -> Obj needs { Sys } {
+fn clipboard() -> Obj needs { Sys } {
     match with_shell({ s => s.pasteboard.clone() }) {
         .Some(name) => Kit.get_obj(Kit.ns_pasteboard(), sel(c"pasteboardWithName:"), ns(name))
         .None => Kit.get(Kit.ns_pasteboard(), sel(c"generalPasteboard"))
     }
 }
+
+/// For tests: a clipboard of their own, so that the person's is left alone.
+pub fn use_pasteboard(name: str) needs { Sys } { with_shell { s => s.pasteboard = .Some(name.clone()) } }
 
 pub fn set_clipboard(text: str) -> bool needs { Sys } {
     if std.os.target() is .MacOs {
@@ -343,6 +346,84 @@ pub fn clipboard_text() -> Option<str> needs { Sys } {
         let text: Option<str> = if found is .Some(_) { .Some(text_of(found)) } else { .None }
         Kit.pool_pop(pool)
         return text
+    }
+    .None
+}
+
+/// The files copied in Finder.
+pub fn clipboard_files() -> Vec<str> needs { Sys } {
+    let out: Vec<str> = []
+    if std.os.target() is .MacOs {
+        let pool = Kit.pool_push()
+        if Kit.find(clipboard(), sel(c"pasteboardItems")) is .Some(items) {
+            for i in 0..Kit.u64_of(items, sel(c"count")) {
+                let item = Kit.get_u64(items, sel(c"objectAtIndex:"), i)
+                let Some(said) = Kit.find_obj(item, sel(c"stringForType:"), ns("public.file-url")) else { continue }
+                let Some(url) = Kit.find_obj(Kit.ns_url(), sel(c"URLWithString:"), said) else { continue }
+                // Finder names a file by its number.
+                let path = text_of(Kit.find(Kit.find(url, sel(c"filePathURL")) ?? url, sel(c"path")))
+                if !path.is_empty() { out.push(move path) }
+            }
+        }
+        Kit.pool_pop(pool)
+    }
+    out
+}
+
+pub enum ClipboardPicture {
+    None,
+    /// The bytes of a PNG file.
+    Png(Vec<u8>),
+    TooLarge,
+}
+
+/// The picture on the clipboard, unless its file has more than `most` bytes.
+pub fn clipboard_picture(most: u64) -> ClipboardPicture needs { Sys } {
+    let out: ClipboardPicture = .None
+    if std.os.target() is .MacOs {
+        let pool = Kit.pool_push()
+        let png = Kit.find_obj(clipboard(), sel(c"dataForType:"), ns("public.png"))
+        if png is .None && Kit.find_obj(clipboard(), sel(c"dataForType:"), ns("public.tiff")) is .Some(tiff) {
+            if Kit.find_obj(Kit.ns_bitmap(), sel(c"imageRepWithData:"), tiff) is .Some(bitmap) {
+                let (wide, high) = (Kit.i64_of(bitmap, sel(c"pixelsWide")), Kit.i64_of(bitmap, sel(c"pixelsHigh")))
+                if wide > 0 && high > 0 && wide <= MOST_PIXELS / high {
+                    let as_png: u64 = 4
+                    let plain = Kit.get(Kit.ns_dictionary(), sel(c"dictionary"))
+                    png = Kit.find_u64_obj(bitmap, sel(c"representationUsingType:properties:"), as_png, plain)
+                } else {
+                    out = .TooLarge
+                }
+            }
+        }
+        if png is .Some(data) {
+            let len = Kit.u64_of(data, sel(c"length"))
+            if len > most {
+                out = .TooLarge
+            } else if len > 0 {
+                let bytes = std.bytes.Bytes.zeroed(len)
+                Kit.get_bytes(data, sel(c"getBytes:length:"), mut bytes.slice_mut(0, len), len)
+                out = .Png(std.bytes.Bytes.into_vec(move bytes))
+            }
+        }
+        Kit.pool_pop(pool)
+    }
+    out
+}
+
+/// The most pixels of a picture that is turned into a PNG file.
+priv const MOST_PIXELS: i64 = 64 * 1024 * 1024
+
+/// Now, where the person is, for the name of a file: `2026-01-31-235959`.
+pub fn local_time() -> Option<str> needs { Sys } {
+    if std.os.target() is .MacOs {
+        let pool = Kit.pool_push()
+        let format = pooled(move Kit.own(Kit.ns_date_formatter(), sel(c"new")))
+        // Any other locale may count years and write digits its own way.
+        Kit.send_obj(format, sel(c"setLocale:"), Kit.get_obj(Kit.ns_locale(), sel(c"localeWithLocaleIdentifier:"), ns("en_US_POSIX")))
+        Kit.send_obj(format, sel(c"setDateFormat:"), ns("yyyy-MM-dd-HHmmss"))
+        let said = text_of(Kit.find_obj(format, sel(c"stringFromDate:"), Kit.get(Kit.ns_date(), sel(c"date"))))
+        Kit.pool_pop(pool)
+        return if said.is_empty() { .None } else { .Some(said) }
     }
     .None
 }

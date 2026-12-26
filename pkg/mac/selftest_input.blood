@@ -7,6 +7,9 @@ pub extern service Input {
         source: Option<mac.Obj>, unit: u32, wheels: u32, y: i32, x: i32, z: i32,
     ) -> Option<mac.Owned> = "CGEventCreateScrollWheelEvent2"
     @c_symbol("NSEventTrackingRunLoopMode") fn tracking_mode() -> std.ffi.Ptr<mac.Obj>
+    fn data_of(to: mac.Obj, s: mac.Sel, @ptr bytes: [u8], len: u64) -> mac.Obj = "objc_msgSend"
+    fn color_at(to: mac.Obj, s: mac.Sel, x: i64, y: i64) -> mac.Obj = "objc_msgSend"
+    @objc_class("NSData") fn ns_data() -> mac.Obj
     fn dispatch_time(from: u64, nanos: i64) -> u64 = "dispatch_time"
     fn global_queue(kind: i64, flags: u64) -> mac.Obj = "dispatch_get_global_queue"
     fn dispatch_after(at: u64, queue: mac.Obj, ctx: u64, f: std.ffi.CFn<fn(u64) -> ()>) = "dispatch_after_f"
@@ -248,8 +251,49 @@ fn cancel_panel() -> bool needs { mac.Sys, SelfTest } {
     true
 }
 
-/// The person's clipboard is left alone.
-fn use_private_pasteboard() needs { mac.Sys } { mac.with_shell({ s => s.pasteboard = .Some("napkin.mac.selftest") }) }
+fn bitmap(png: [u8]) -> Option<mac.Obj> needs { mac.Sys, SelfTest } {
+    let data = Input.data_of(Input.ns_data(), mac.sel(c"dataWithBytes:length:"), png, png.len())
+    mac.Kit.find_obj(mac.Kit.ns_bitmap(), mac.sel(c"imageRepWithData:"), data)
+}
+
+/// Puts a PNG file on the clipboard, or the same picture as a TIFF alone.
+fn copy_picture(png: [u8], tiff: bool) needs { mac.Sys, SelfTest } {
+    in_pool(|| {
+        let _ = mac.Kit.i64_of(mac.clipboard(), mac.sel(c"clearContents"))
+        let data = Input.data_of(Input.ns_data(), mac.sel(c"dataWithBytes:length:"), png, png.len())
+        if tiff && bitmap(png) is .Some(b) { data = mac.Kit.get(b, mac.sel(c"TIFFRepresentation")) }
+        let kind = mac.ns(if tiff { "public.tiff" } else { "public.png" })
+        let _ = mac.Kit.ask_obj_obj(mac.clipboard(), mac.sel(c"setData:forType:"), data, kind)
+    })
+}
+
+fn copy_file(path: str) needs { mac.Sys, SelfTest } {
+    in_pool(|| {
+        let _ = mac.Kit.i64_of(mac.clipboard(), mac.sel(c"clearContents"))
+        let url = mac.Kit.get_obj_bool(mac.Kit.ns_url(), mac.sel(c"fileURLWithPath:isDirectory:"), mac.ns(path), false)
+        let _ = mac.Kit.ask_obj(
+            mac.clipboard(), mac.sel(c"writeObjects:"),
+            mac.Kit.get_obj(mac.Kit.ns_array(), mac.sel(c"arrayWithObject:"), url),
+        )
+    })
+}
+
+/// Which of red, green and blue each pixel of a 3×2 picture has: `100 010 …`.
+fn colors_of(png: [u8]) -> str needs { mac.Sys, SelfTest } {
+    let out = ""
+    in_pool(|| {
+        if bitmap(png) is .Some(b) {
+            for i in 0..6i64 {
+                let color = Input.color_at(b, mac.sel(c"colorAtX:y:"), i % 3, i / 3)
+                for part in [c"redComponent", c"greenComponent", c"blueComponent"] {
+                    out.push(if mac.Kit.real_of(color, mac.sel(part)).it > 0.5 { "1" } else { "0" })
+                }
+                out.push(" ")
+            }
+        }
+    })
+    out
+}
 
 fn cursor_ok(icon: mac.CursorIcon) -> bool needs { mac.Sys } {
     in_pool(|| { icon == .Default || mac.cursor_of(icon) != mac.Kit.get(mac.Kit.ns_cursor(), mac.sel(c"arrowCursor")) })
