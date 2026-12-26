@@ -483,6 +483,7 @@ priv fn styles_of(t: dom.Tree, input: Input, font_math: bool) -> (Styles, bool) 
     }
     rank_layers(mut d)
     settle_counters(mut d)
+    settle_fonts(mut d)
     let doc = scan(d, t)
     d.any_cq = d.any_cq || doc.cq
     let index = index_rules(d)
