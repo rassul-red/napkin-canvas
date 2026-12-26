@@ -101,6 +101,7 @@ The README is for people who do not know the project: keep it short and put refe
 | `tools/parity.py` | Pages in this build, another build and Chrome, side by side |
 | `tools/pdf_pages.py`, `tools/pdfcmp.swift` | PDFs against our own pictures in MuPDF and poppler, and two PDFs against each other as macOS draws them |
 | `tools/window_parity.py` | Drives the window through a session, and that of another build beside it |
+| `tools/tabs_window.py` | The tabs in a real window: keys, dragging, restarts, agents, memory, idle, pictures. Its head has the line that runs it on one of GitHub's Macs |
 | `tools/quiet_window.py` | Whether test windows can stay behind the others on this Mac |
 | `tools/idle.py`, `scripts/probe_zoom.py` | What the program costs while nothing happens, and slow frames while zooming |
 | `scripts/stop_test.sh`, `scripts/few_threads_test.sh` | The server ends in order, and answers on a single core. CI runs both |
