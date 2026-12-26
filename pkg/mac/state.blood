@@ -60,6 +60,12 @@ struct Shell {
     move_cursor: Option<Obj> = .None
     /// Of the panel that is up, or the last one.
     token: u64 = 0
+    /// Whether the program draws the title bar, and with that where the window buttons are, how high
+    /// it is and where in it presses are the program's.
+    own_bar: bool = false
+    title_bar: TitleBar = TitleBar {}
+    bar_height: f64 = 0.0
+    bar_taken: Vec<Rect> = []
     pasteboard: Option<str> = .None
     panel: Option<Obj> = .None
 
@@ -383,6 +389,7 @@ fn resized() needs { Sys } {
     if m.width > 0 && m.height > 0 {
         Kit.send_size(l, sel(c"setDrawableSize:"), Size { width: m.width.to_f64(), height: m.height.to_f64() })
     }
+    find_buttons()
     push(.SurfaceResized { width: m.width, height: m.height, scale_factor: m.scale })
     if Kit.ask(w, sel(c"inLiveResize")) {
         // A frame now, before AppKit stretches the old one.

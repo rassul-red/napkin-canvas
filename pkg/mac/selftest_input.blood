@@ -125,10 +125,6 @@ priv fn window_point(x: f64, y: f64) -> mac.Point needs { mac.Sys } {
     mac.Point { x: x, y: mac.Kit.rect_of(view(), mac.sel(c"frame")).size.height - y }
 }
 
-priv fn timestamp() -> f64 needs { mac.Sys, SelfTest } {
-    mac.Kit.real_of(mac.Kit.get(mac.Kit.ns_process_info(), mac.sel(c"processInfo")), mac.sel(c"systemUptime")).it
-}
-
 /// Runs `f` in a pool of its own.
 @inline priv fn in_pool<R>(f: () -> R from { f }) -> R needs { mac.Sys } {
     let pool = mac.Kit.pool_push()
@@ -137,59 +133,13 @@ priv fn timestamp() -> f64 needs { mac.Sys, SelfTest } {
     out
 }
 
-priv fn post(e: mac.Obj) needs { mac.Sys } {
-    mac.Kit.send_obj_bool(mac.the_app(), mac.sel(c"postEvent:atStart:"), e, false)
-}
-
-priv fn post_key_event(kind: u64, flags: u64, key: u32, characters: str, ignoring: str) needs { mac.Sys, SelfTest } {
-    in_pool(|| {
-        post(mac.Kit.key_event(
-            mac.Kit.ns_event(),
-            mac.sel(
-                c"keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:",
-            ),
-            kind, mac.Point { x: 0.0, y: 0.0 }, flags, mac.Real { it: timestamp() },
-            mac.Kit.i64_of(window(), mac.sel(c"windowNumber")), .None, mac.ns(characters), mac.ns(ignoring), false, key.to_u16(),
-        ))
-    })
-}
-
 /// `mods` has the bits of `ModifiersState`.
-fn post_key(key: u32, mods: u32, pressed: bool, characters: str, ignoring: str) needs { mac.Sys, SelfTest } {
-    let flags: u64 = 0
-    if mods & 1 != 0 { flags |= mac.FLAG_SHIFT }
-    if mods & 2 != 0 { flags |= mac.FLAG_CONTROL }
-    if mods & 4 != 0 { flags |= mac.FLAG_OPTION }
-    if mods & 8 != 0 { flags |= mac.FLAG_COMMAND }
-    post_key_event(if pressed { mac.EVENT_KEY_DOWN } else { mac.EVENT_KEY_UP }, flags, key, characters, ignoring)
-}
+fn post_key(key: u32, mods: u32, pressed: bool, characters: str, ignoring: str) needs { mac.Sys } { mac.post_key(key, mac.ModifiersState.from_bits(mods), pressed, characters, ignoring) }
 
 /// `raw` is the device-independent flags plus the left/right bits, as the keyboard sends them.
-fn post_flags(key: u32, raw: u64) needs { mac.Sys, SelfTest } {
-    post_key_event(mac.EVENT_FLAGS_CHANGED, raw, key, "", "")
-}
+fn post_flags(key: u32, raw: u64) needs { mac.Sys } { mac.post_key_event(mac.EVENT_FLAGS_CHANGED, raw, key, "", "") }
 
-enum Mouse { Moved, Down, Up, Dragged }
-
-fn post_mouse(what: Mouse, right: bool, x: f64, y: f64, clicks: i64) needs { mac.Sys, SelfTest } {
-    let kind: u64 = match what {
-        .Moved => 5
-        .Down => if right { 3 } else { 1 }
-        .Up => if right { 4 } else { 2 }
-        .Dragged => if right { 7 } else { 6 }
-    }
-    let pressure: f32 = if what is .Down { 1.0 } else { 0.0 }
-    in_pool(|| {
-        post(mac.Kit.mouse_event(
-            mac.Kit.ns_event(),
-            mac.sel(
-                c"mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:",
-            ),
-            kind, window_point(x, y), 0, mac.Real { it: timestamp() }, mac.Kit.i64_of(window(), mac.sel(c"windowNumber")), .None,
-            0, clicks, mac.Real32 { it: pressure },
-        ))
-    })
-}
+fn post_mouse(what: mac.PostedMouse, right: bool, x: f64, y: f64, clicks: i64) needs { mac.Sys } { mac.post_mouse(what, right, x, y, clicks) }
 
 /// `touch` and `momentum`: 0 none, 1 began, 2 changed, 3 ended.
 fn scroll(x: f64, y: f64, dx: f64, dy: f64, precise: bool, touch: u32, momentum: u32) needs { mac.Sys, SelfTest } {

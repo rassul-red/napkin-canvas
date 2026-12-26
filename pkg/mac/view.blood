@@ -19,6 +19,7 @@ const PHASE_CANCELLED: u64 = 16
 const PHASE_MAY_BEGIN: u64 = 32
 
 const KEY_SPACE: u16 = 0x31
+const KEY_TAB: u16 = 0x30
 
 /// Addresses of the methods, by the names C knows them by.
 pub extern service Own {
@@ -29,6 +30,8 @@ pub extern service Own {
 
     @c_symbol("bmac_yes") fn yes() -> std.ffi.CFn<fn(Obj, Sel) -> bool>
     @c_symbol("bmac_yes_to") fn yes_to() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> bool>
+    @c_symbol("bmac_no") fn no() -> std.ffi.CFn<fn(Obj, Sel) -> bool>
+    @c_symbol("bmac_whole") fn whole() -> std.ffi.CFn<fn(Obj, Sel) -> Rect>
     @c_symbol("bmac_nothing") fn nothing() -> std.ffi.CFn<fn(Obj, Sel) -> Option<Obj>>
     @c_symbol("bmac_backing_layer") fn backing_layer() -> std.ffi.CFn<fn(Obj, Sel) -> Obj>
     @c_symbol("bmac_set_frame_size") fn set_frame_size() -> std.ffi.CFn<fn(Obj, Sel, move Size) -> ()>
@@ -51,6 +54,7 @@ pub extern service Own {
     @c_symbol("bmac_key_down") fn key_down() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
     @c_symbol("bmac_key_up") fn key_up() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
     @c_symbol("bmac_flags_changed") fn flags_changed() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
+    @c_symbol("bmac_key_equivalent") fn key_equivalent() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> bool>
     @c_symbol("bmac_cancel_operation") fn cancel_operation() -> std.ffi.CFn<fn(Obj, Sel, Option<Obj>) -> ()>
 
     @c_symbol("bmac_button_down") fn button_down() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
@@ -68,6 +72,8 @@ pub extern service Own {
     @c_symbol("bmac_became_key") fn became_key() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
     @c_symbol("bmac_resigned_key") fn resigned_key() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
     @c_symbol("bmac_occlusion_changed") fn occlusion_changed() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
+    @c_symbol("bmac_entering_full") fn entering_full() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
+    @c_symbol("bmac_left_full") fn left_full() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
     @c_symbol("bmac_screen_changed") fn screen_changed() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
     @c_symbol("bmac_should_terminate") fn should_terminate() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> u64>
     @c_symbol("bmac_quit_asked") fn quit_asked() -> std.ffi.CFn<fn(Obj, Sel, Obj, Obj) -> ()>
@@ -110,10 +116,15 @@ fn view_class() -> Obj needs { Sys } {
 
     method(c, c"keyDown:", Own.key_down(), c"v@:@")
     method(c, c"keyUp:", Own.key_up(), c"v@:@")
+    method(c, c"performKeyEquivalent:", Own.key_equivalent(), c"B@:@")
     method(c, c"flagsChanged:", Own.flags_changed(), c"v@:@")
     method(c, c"cancelOperation:", Own.cancel_operation(), c"v@:@")
     method(c, c"_wantsKeyDownForEvent:", Own.yes_to(), c"B@:@")
 
+    // Without these two the window server moves the window for every press in the title bar, before
+    // the view hears of it.
+    method(c, c"mouseDownCanMoveWindow", Own.no(), c"B@:")
+    method(c, c"_opaqueRectForWindowMoveWhenInTitlebar", Own.whole(), c"{CGRect={CGPoint=dd}{CGSize=dd}}@:")
     method(c, c"mouseDown:", Own.button_down(), c"v@:@")
     method(c, c"mouseUp:", Own.button_up(), c"v@:@")
     method(c, c"rightMouseDown:", Own.right_down(), c"v@:@")
@@ -152,8 +163,13 @@ fn new_view(frame: Rect) -> Owned needs { Sys } {
 
 // Every method that only says yes, or nothing.
 @target(os: "macos") @c_fn("bmac_yes") pub fn yes(this: Obj, cmd: Sel) -> bool { true }
+@target(os: "macos") @c_fn("bmac_no") pub fn no(this: Obj, cmd: Sel) -> bool { false }
 @target(os: "macos") @c_fn("bmac_yes_to") pub fn yes_to(this: Obj, cmd: Sel, what: Obj) -> bool { true }
 @target(os: "macos") @c_fn("bmac_nothing") pub fn nothing(this: Obj, cmd: Sel) -> Option<Obj> { .None }
+
+@target(os: "macos")
+@c_fn("bmac_whole")
+pub fn whole(this: Obj, cmd: Sel) -> Rect needs { Sys } { Kit.rect_of(this, sel(c"bounds")) }
 
 @target(os: "macos")
 @c_fn("bmac_backing_layer")
@@ -447,6 +463,16 @@ pub fn key_down(this: Obj, cmd: Sel, e: Obj) needs { Sys } {
     if forward { push_key_event(e, true) }
 }
 
+/// AppKit offers Tab with Control held here and nowhere else.
+@target(os: "macos")
+@c_fn("bmac_key_equivalent")
+pub fn key_equivalent(this: Obj, cmd: Sel, e: Obj) -> bool needs { Sys } {
+    let chord = Kit.u64_of(e, sel(c"modifierFlags")) & (FLAG_COMMAND | FLAG_CONTROL)
+    if Kit.u64_of(e, sel(c"type")) != EVENT_KEY_DOWN || Kit.u16_of(e, sel(c"keyCode")) != KEY_TAB || chord != FLAG_CONTROL { return false }
+    key_down(this, cmd, e)
+    true
+}
+
 @target(os: "macos")
 @c_fn("bmac_key_up")
 pub fn key_up(this: Obj, cmd: Sel, e: Obj) needs { Sys } {
@@ -542,9 +568,38 @@ fn button_of(code: u32) -> MouseButton {
     }
 }
 
+/// Whether the event is on the program's title bar, where it has nothing of its own. A click with
+/// Control held is a right click, which is always the program's.
+fn on_free_bar(view: Obj, e: Obj) -> bool needs { Sys } {
+    if Kit.u64_of(e, sel(c"modifierFlags")) & FLAG_CONTROL != 0 { return false }
+    let p = view_point(view, e)
+    with_shell { s =>
+        let taken = p.y < 0.0 || p.y >= s.bar_height
+        for r in s.bar_taken {
+            if p.x >= r.origin.x && p.x < r.origin.x + r.size.width && p.y >= r.origin.y && p.y < r.origin.y + r.size.height { taken = true }
+        }
+        !taken
+    }
+}
+
+/// What a title bar does when it is pressed.
+fn press_bar(e: Obj) needs { Sys } {
+    let Some(window) = the_window() else { return }
+    // The release goes to the window server.
+    with_shell { s => s.activation_click = false }
+    if Kit.i64_of(e, sel(c"clickCount")) != 2 { return Kit.send_obj(window, sel(c"performWindowDragWithEvent:"), e) }
+    let set = Kit.get(Kit.ns_defaults(), sel(c"standardUserDefaults"))
+    match text_of(Kit.find_obj(set, sel(c"stringForKey:"), ns("AppleActionOnDoubleClick"))) {
+        "None" => {}
+        "Minimize" => Kit.send_opt(window, sel(c"performMiniaturize:"), .None)
+        _ => Kit.send_opt(window, sel(c"performZoom:"), .None)
+    }
+}
+
 @target(os: "macos")
 @c_fn("bmac_button_down")
 pub fn button_down(this: Obj, cmd: Sel, e: Obj) needs { Sys } {
+    if Kit.i64_of(e, sel(c"buttonNumber")) == 0 && on_free_bar(this, e) { return press_bar(e) }
     press(this, e, Kit.i64_of(e, sel(c"buttonNumber")), true)
 }
 

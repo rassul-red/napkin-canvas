@@ -36,6 +36,19 @@ pub struct WindowConfig {
     pub behind: bool = false,
     /// Draw, but be fully transparent on the screen.
     pub transparent: bool = false,
+    /// The drawable area reaches to the top of the window, behind the window buttons, and the program
+    /// draws a title bar of its own there. See `title_bar` and `set_title_bar`.
+    pub own_title_bar: bool = false,
+}
+
+/// Where the window buttons are in a title bar of the program's own, in points from the top left of
+/// the drawable area.
+@derive(Copy, Eq, Show)
+pub struct TitleBar {
+    /// The y the buttons are centred on. 0 when the title bar is the system's.
+    pub middle: f64 = 0.0,
+    /// Where the last of them ends; 0 in full screen, where there are none.
+    pub buttons_end: f64 = 0.0,
 }
 
 /// The size of the drawable area in pixels, and pixels per point.
@@ -94,6 +107,34 @@ pub fn set_title(title: str) needs { Sys } {
         let pool = Kit.pool_push()
         Kit.send_obj(window, sel(c"setTitle:"), ns(title))
         Kit.pool_pop(pool)
+    }
+}
+
+/// Whether what the system draws of the window, and its panels, is dark or light.
+pub fn set_theme(theme: Theme) needs { Sys } {
+    if std.os.target() is .MacOs {
+        let Some(window) = the_window() else { return }
+        let pool = Kit.pool_push()
+        let name = constant(if theme == .Dark { Kit.dark_aqua() } else { Kit.aqua() })
+        Kit.send_obj(window, sel(c"setAppearance:"), Kit.get_obj(Kit.ns_appearance(), sel(c"appearanceNamed:"), name))
+        Kit.pool_pop(pool)
+    }
+}
+
+/// Where the window buttons are. In full screen `middle` stays what it was.
+pub fn title_bar() -> TitleBar needs { Sys } { if std.os.target() is .MacOs { with_shell({ s => s.title_bar }) } else { TitleBar {} } }
+
+/// The top `height` points of the drawable area are the title bar: pressed there the window moves,
+/// and pressed twice it zooms, as the system is set to. `taken` are the parts, as x, y, width and
+/// height, where presses arrive as events instead.
+pub fn set_title_bar(height: f64, taken: [(f64, f64, f64, f64)]) needs { Sys } {
+    if std.os.target() is .MacOs {
+        let rects: Vec<Rect> = []
+        for (x, y, width, h) in taken { rects.push(Rect { origin: Point { x, y }, size: Size { width, height: h } }) }
+        with_shell { s =>
+            s.bar_height = height
+            s.bar_taken = std.mem.take(mut rects)
+        }
     }
 }
 
