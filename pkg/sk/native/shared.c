@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #if defined(__APPLE__)
 #include <crt_externs.h>
 #include <mach-o/dyld.h>
@@ -94,4 +95,15 @@ void nk_give_back(void) {
 #elif defined(__GLIBC__)
     malloc_trim(0);
 #endif
+}
+
+// Bytes of physical memory. 0 when the system will not say. The names `_SC_PHYS_PAGES` and
+// `_SC_PAGESIZE` are the system's, so musl and the BSDs answer too, not only glibc's 85 and 30.
+uint64_t nk_total_memory_bytes(void) {
+    long pages = sysconf(_SC_PHYS_PAGES);
+    long size = sysconf(_SC_PAGESIZE);
+    if (pages <= 0 || size <= 0) return 0;
+    uint64_t p = (uint64_t)pages, s = (uint64_t)size;
+    if (s != 0 && p > UINT64_MAX / s) return 0;
+    return p * s;
 }
