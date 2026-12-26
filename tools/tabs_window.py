@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """The tabs in a real window on a Mac: keys and mouse as AppKit events, restarts and crashes, agents, memory, idle, pictures.
 
-    python3 -I tools/tabs_window.py [--only hands,restart,agents,cost,pictures] [--out DIR] [--front] [--old BINARY]
+    python3 -I tools/tabs_window.py [--only hands,restart,before,agents,cost,pictures] [--out DIR] [--front] [--old BINARY]
 
 --front   the window opens in front and takes the keyboard. Without it, it stays behind the others (NAPKIN_QA_QUIET=1), for a
           Mac that someone works on
 --out     where the pictures go; without it none are taken. They need the right to record the screen
---old     a napkin of 0.2.2 or before, whose bridge has to go on working
+--old     a napkin of 0.2.2 or before, whose boards have to open unchanged and whose bridge has to go on working
 
 On one of GitHub's Macs, where nobody is disturbed:
 
@@ -20,7 +20,7 @@ import argparse, json, os, pathlib, queue, re, shutil, signal, socket, subproces
 HERE = pathlib.Path(__file__).resolve().parent.parent
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("--napkin", default=str(HERE / "target/release/napkin")); ap.add_argument("--old"); ap.add_argument("--out")
-ap.add_argument("--only", default="hands,restart,agents,cost,pictures"); ap.add_argument("--front", action="store_true")
+ap.add_argument("--only", default="hands,restart,before,agents,cost,pictures"); ap.add_argument("--front", action="store_true")
 ap.add_argument("--seconds", type=int, default=30, help="how long idle is measured"); a = ap.parse_args()
 if sys.platform != "darwin": sys.exit("needs a Mac")
 ROOT = pathlib.Path(tempfile.mkdtemp(prefix="napkin-tabs-")).resolve()
@@ -63,7 +63,7 @@ KEYS = {"Tab": (0x30, "\t"), "Escape": (0x35, "\x1b"), "w": (0x0D, "w"), "t": (0
 
 
 class Window:
-    def __init__(s, home, *args, port=None):
+    def __init__(s, home, *args, port=None, exe=None):
         """Opens a window whose boards list and tabs are in `home`."""
         s.home, s.port = home, port or free_port()
         s.sock = str(ROOT / f"qa{s.port}")
@@ -72,7 +72,7 @@ class Window:
         if not a.front: s.env["NAPKIN_QA_QUIET"] = "1"
         pathlib.Path(s.sock).unlink(missing_ok=True)
         s.log = open(home / "log.txt", "a")
-        s.p = subprocess.Popen([a.napkin, "open", *map(str, args), "--port", str(s.port), "--dark"], env=s.env, stdout=s.log, stderr=s.log)
+        s.p = subprocess.Popen([exe or a.napkin, "open", *map(str, args), "--port", str(s.port), "--dark"], env=s.env, stdout=s.log, stderr=s.log)
         WINDOWS.append(s)
         for _ in range(600):
             if s.p.poll() is not None: raise SystemExit("the window ended: " + (home / "log.txt").read_text()[-2000:])
@@ -267,6 +267,37 @@ def restart():
     w = start("opened with a folder: that one alone", "(D)", home / "D"); w.quit(); list_is("which is the list now", "(D)")
 
 
+# ---- a board of the version before
+
+
+def before():
+    if not a.old: return note("no board of an older version without --old")
+    home = home_with("before", "A")
+
+    def files(): return {str(f.relative_to(home)): f.read_bytes() for f in sorted((home / "A").rglob("*")) if f.is_file()}
+
+    def board(w, exe):
+        ok, said = w.api("board.get", exe=exe)
+        if not check("the board can be read", ok, said): return None
+        v = json.loads(said); return {k: v.get(k) for k in ("cards", "edges", "areas")}
+
+    w = Window(home, home / "A", exe=a.old); time.sleep(1)
+    for op, body in [("card.add", {"kind": "note", "title": "Title", "text": "a note, שלום, 品牌", "x": -900, "y": 300}), ("card.add", {"kind": "idea", "text": "an idea", "x": -900, "y": 700}),
+                     ("card.add", {"kind": "text", "text": "plain text", "x": -900, "y": 1000, "color": "blue"}), ("card.add", {"kind": "area", "title": "Intro", "x": -1000, "y": 200, "w": 700, "h": 1100}),
+                     ("card.add", {"kind": "shape", "figure": "star", "x": -400, "y": 300, "w": 200, "h": 200, "color": "red", "fill": True}),
+                     ("card.add", {"kind": "ink", "ink": "pen", "x": -400, "y": 700, "points": [0, 0, 50, 80, 120, 20]}), ("connect", {"from": "1A", "to": "1B"}), ("card.update", {"id": "1C", "x": 77, "y": 1400})]:
+        ok, said = w.api(op, body, exe=a.old); check(f"the old version: {op} {body.get('kind', '')}", ok, said)
+    time.sleep(1); was = board(w, a.old); w.picture("old-version"); w.p.terminate(); w.p.wait(10); WINDOWS.remove(w); on_disk_was = files()
+
+    w = Window(home); st = w.row_is("the new version begins with all boards", " [home]")
+    check("and knows the board", [b["name"] for b in st["boards"]] == ["A"], st["boards"]); w.open(home / "A"); w.row_is("it opens", "(A)"); time.sleep(3)
+    check("with every card where it was", board(w, None) == was, (board(w, None), was)); w.picture("old-board-in-the-new-version"); w.quit()
+    now = files(); check("not a byte of its files is different", now == on_disk_was, [f for f in now | on_disk_was if now.get(f) != on_disk_was.get(f)])
+
+    w = Window(home); w.row_is("it is a tab the next time", "(A)"); w.api("card.add", {"kind": "note", "text": "made by the new one", "x": 0, "y": 1800}); time.sleep(0.5); new = board(w, None); w.quit()
+    w = Window(home, home / "A", exe=a.old); time.sleep(1); check("the old version still reads the board", board(w, a.old) == new, new); w.p.terminate(); w.p.wait(10); WINDOWS.remove(w)
+
+
 # ---- agents
 
 
@@ -383,7 +414,7 @@ def pictures():
 try:
     for part in a.only.split(","):
         print(f"\n{part}", flush=True)
-        try: {"hands": hands, "restart": restart, "agents": agents, "cost": cost, "pictures": pictures}[part]()
+        try: {"hands": hands, "restart": restart, "before": before, "agents": agents, "cost": cost, "pictures": pictures}[part]()
         except (OSError, LookupError, ValueError, queue.Empty) as why: check(f"{part} to the end", False, repr(why))
 finally:
     for b in BRIDGES: b.p.kill()
