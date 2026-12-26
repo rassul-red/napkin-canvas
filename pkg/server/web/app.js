@@ -77,6 +77,8 @@
     agentName: "",
     theme: "dark",
     project: "default",
+    // The board this page stays on, whichever is in front in the app. Null with an older server.
+    board: null,
     projects: [],
     cards: [],
     edges: [],
@@ -330,14 +332,15 @@
   function resolveImageUrl(card, project) {
     const raw = card.image || card.mediaFile || card.url || card.src || "";
     if (!raw) return "";
-    if (raw.startsWith("data:") || raw.startsWith("blob:") || raw.startsWith("/media/")) {
+    if (raw.startsWith("/media/")) return onBoard(raw);
+    if (raw.startsWith("data:") || raw.startsWith("blob:")) {
       return raw;
     }
     if (/^https?:\/\//i.test(raw)) {
       return raw;
     }
     // A file of the board: it can be anywhere in its folder, and have any name.
-    return `/render/${encodeURIComponent(project)}/${encodeURIComponent(card.id)}?file=${encodeURIComponent(basename(raw))}`;
+    return onBoard(`/render/${encodeURIComponent(project)}/${encodeURIComponent(card.id)}?file=${encodeURIComponent(basename(raw))}`);
   }
 
   function getCard(id) {
@@ -412,7 +415,7 @@
 
   function artboardRenderUrl(card, bucket) {
     const rev = card.revision || "0";
-    return `/render/${encodeURIComponent(state.project)}/${encodeURIComponent(card.id)}?rev=${encodeURIComponent(rev)}&scale=${bucket}`;
+    return onBoard(`/render/${encodeURIComponent(state.project)}/${encodeURIComponent(card.id)}?rev=${encodeURIComponent(rev)}&scale=${bucket}`);
   }
 
   function formatElShort(el) {
@@ -592,6 +595,12 @@
     return data || {};
   }
 
+  // Pictures and event streams cannot carry a header, so the address names the board.
+  function onBoard(url) {
+    if (!state.board) return url;
+    return `${url}${url.includes("?") ? "&" : "?"}board=${encodeURIComponent(state.board)}`;
+  }
+
   async function apiGet(path) {
     const res = await fetch(path, {
       method: "GET",
@@ -606,7 +615,7 @@
     const qs = proj ? `?project=${encodeURIComponent(proj)}` : "";
     const writes = !READ_OPS.has(op);
     try {
-      const res = await fetch(`/api/${op}${qs}`, {
+      const res = await fetch(onBoard(`/api/${op}${qs}`), {
         method: "POST",
         credentials: "same-origin",
         headers: buildHeaders({ "Content-Type": "application/json" }),
@@ -666,7 +675,7 @@
   }
 
   function unsavedKey(project) {
-    return STORAGE_UNSAVED + project;
+    return STORAGE_UNSAVED + (state.board ? `${state.board}/` : "") + project;
   }
 
   function persistUnsaved() {
@@ -796,7 +805,7 @@
   // does its own bookkeeping).
   async function fetchSave(entry) {
     const qs = `?project=${encodeURIComponent(state.project)}`;
-    const res = await fetch(`/api/card.update${qs}`, {
+    const res = await fetch(onBoard(`/api/card.update${qs}`), {
       method: "POST",
       credentials: "same-origin",
       headers: buildHeaders({ "Content-Type": "application/json" }),
@@ -919,7 +928,9 @@
 
   async function checkAuthAndBoot() {
     try {
-      const me = await apiGet("/api/auth/me");
+      state.board = new URLSearchParams(window.location.search).get("board");
+      const me = await apiGet(onBoard("/api/auth/me"));
+      if (me.board) state.board = me.board;
       state.auth = {
         authRequired: Boolean(me.authRequired),
         authenticated: me.authenticated !== false,
@@ -1052,6 +1063,16 @@
   }
 
   async function bootWorkspace() {
+    if (!state.board) {
+      // Just signed in: only now does the server say which board this is.
+      try {
+        const me = await apiGet("/api/auth/me");
+        state.board = me.board || null;
+        state.auth.defaultProject = me.defaultProject || state.auth.defaultProject;
+      } catch (_) {
+        // an older server has one board
+      }
+    }
     await loadProjects();
     const params = new URLSearchParams(window.location.search);
     const requested = (params.get("project") || "").trim();
@@ -1077,6 +1098,7 @@
     try {
       const url = new URL(window.location.href);
       url.searchParams.set("project", projectName);
+      if (state.board) url.searchParams.set("board", state.board);
       window.history.replaceState(null, "", url.toString());
     } catch (_) {
       // ignore
@@ -1151,7 +1173,7 @@
   function connectSse() {
     disconnectSse();
     setConnStatus("reconnecting");
-    const url = `/api/events?project=${encodeURIComponent(state.project)}`;
+    const url = onBoard(`/api/events?project=${encodeURIComponent(state.project)}`);
     const es = new EventSource(url, { withCredentials: true });
     state.sse = es;
 
@@ -2827,7 +2849,7 @@
         : `${state.project}-deck${suffix}.pdf`;
     const params = new URLSearchParams({ compression });
     if (selectedIds.length > 0) params.set("cardIds", selectedIds.join(","));
-    const url = `/export/${enc}/${encodeURIComponent(filename)}?${params.toString()}`;
+    const url = onBoard(`/export/${enc}/${encodeURIComponent(filename)}?${params.toString()}`);
 
     dom.errorPdf.classList.add("is-hidden");
     dom.btnPdfSubmit.disabled = true;
