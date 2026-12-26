@@ -361,6 +361,19 @@ priv fn check_pictures(mut report: Report) needs { mac.Sys, SelfTest, std.sys.St
     check(mut report, "time for a file name", now.len() == 17 && now.starts_with("20"), now)
 }
 
+// The rest of this file runs by hand. This needs no window, so CI runs it on a Mac.
+test "pictures and files come off the clipboard" {
+    if std.os.target() is .MacOs {
+        provide { std.sys.Host, mac.Sys, SelfTest } {
+            mac.use_pasteboard("napkin.mac.tests")
+            assert mac.set_clipboard("text")
+            let report = Report { passed: 0, failed: 0 }
+            check_pictures(mut report)
+            assert report.failed == 0 && report.passed == 6
+        }
+    }
+}
+
 priv fn check_app(mut report: Report) needs { mac.Sys, SelfTest, std.sys.Stdio } {
     mac.use_pasteboard("napkin.mac.selftest")
     let stored = mac.set_clipboard("привет 👋")

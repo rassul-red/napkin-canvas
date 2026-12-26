@@ -210,7 +210,7 @@ Read these numbers with care:
 
 Napkin Canvas is written in [Blood](https://blood-lang.org), from the HTML parser to the PDF writer. There is no browser engine in it and no JavaScript engine. The app is one file of 14 MB.
 
-The program has about 164,000 lines in 30 packages, and 1,012 tests. Agents wrote it under my direction. From the first commit of the rewrite (`7a78315`, 23 December 2026) to the finished code (`647dc91`) it took 36 hours and 42 minutes, and fixes have followed since.
+The program has about 164,000 lines in 30 packages, and 1,013 tests. Agents wrote it under my direction. From the first commit of the rewrite (`7a78315`, 23 December 2026) to the finished code (`647dc91`) it took 36 hours and 42 minutes, and fixes have followed since.
 
 The Rust version, under the tag `rust-last`, used libraries by others for the work in this table, above all Blitz for HTML and CSS and Skia for drawing. Now our own folders in [`pkg/`](pkg) do it:
 
