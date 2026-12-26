@@ -107,6 +107,31 @@ fn play_closed_board(h: Harness, s: CanvasServer) needs { PlayServices } fails {
     again.release()
     must(same, "the same id")?
     must(h.on(id, "artboard.list", "Bob", "{}")?.status == 200, "an answer from the board opened again")?
+    s.boards.close(id)
+    close_as_it_rings(h, s)?
+}
+
+/// The window rings a board right before it closes it, so an agent that waits looks around at that very
+/// moment. It is to hear of the closing, and never that its time is up.
+priv fn close_as_it_rings(h: Harness, s: CanvasServer) needs { PlayServices } fails { Trouble } {
+    for round in 0..150 {
+        let state = open_other(h, s)?
+        let id = state.id.clone()
+        let hub = state.hub("default")
+        state.release()
+        let waited: Result<Said, Trouble> = scope {
+            let waiting = fork { wait_for_tag(h, id) }
+            pause(15)
+            let _ = hub.publish(.Ping { timestamp_ms: 0 })
+            s.boards.close(id)
+            std.tasks.Task.join_ok(move waiting)
+        }
+        ProjectHub.release(move hub)
+        match move waited {
+            .Ok(said) => must(said.status == 410, "round $round to end with 410, not ${said.status} ${said.text()}")?
+            .Err(why) => fail why
+        }
+    }
 }
 
 priv fn close_under_waits(h: Harness, s: CanvasServer, id: str, sse: std.os.Fd) needs { PlayServices } fails { Trouble } {

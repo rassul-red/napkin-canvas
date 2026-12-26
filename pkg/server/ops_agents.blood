@@ -296,8 +296,11 @@ priv fn mention_wait(ctx: Ctx, input: Input, live: () -> bool) -> str needs { Op
                 break
             }
             let now = std.sys.Clock.now()
-            if ctx.state.is_closed() { fail closed_board(ctx.state.name()) }
-            if now >= deadline || ctx.state.is_shutting_down() || !live() { return mentions_answer([], true) }
+            if now >= deadline || ctx.state.is_shutting_down() || !live() {
+                // Asked last: a board that closes just now is not to pass for time that is up.
+                if ctx.state.is_closed() { fail closed_board(ctx.state.name()) }
+                return mentions_answer([], true)
+            }
             bell.wait(std.num.min(deadline - now, WAIT_SLICE_NS))
         }
     }
