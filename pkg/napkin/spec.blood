@@ -280,6 +280,7 @@ fn api_command() -> Command {
         positional("body", "JSON", "JSON object body: inline, `-` for stdin, or `@file.json` [default: {}]", .Text, false),
         Arg { env: "NAPKIN_URL", default: .Some(DEFAULT_URL), ..option("url", "URL", "Canvas server", .Text) },
         Arg { env: "NAPKIN_PROJECT", default: .Some("default"), ..project },
+        Arg { env: "NAPKIN_BOARD", ..option("board", "BOARD", "Open board to call, by name, folder or id (see boards.list) [default: the one in front]", .Text) },
         Arg { env: "NAPKIN_AGENT", ..agent },
         Arg { env: "NAPKIN_TOKEN", ..option("token", "TOKEN", TOKEN_HELP, .Text) },
         flag("fields", "Print the JSON fields OP takes and exit, without calling the server"),

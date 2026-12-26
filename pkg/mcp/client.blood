@@ -8,6 +8,9 @@ pub const DEFAULT_CANVAS_URL: str = "http://127.0.0.1:4318"
 /// Header carrying the calling agent's display name.
 pub const AGENT_HEADER: str = "X-Canvas-Agent"
 
+/// Header naming the board a call is about, and the one an answer is from.
+pub const BOARD_HEADER: str = "x-canvas-board"
+
 priv const LOOPBACK_CONNECT_SECONDS: u64 = 5
 priv const CONNECT_SECONDS: u64 = 10
 priv const REQUEST_SECONDS: u64 = 120
@@ -187,11 +190,13 @@ pub fn CanvasClient.call(c: CanvasClient, op: str, project: str, agent: Option<s
 {
     let never = web.Stop.new()
     defer never.release()
-    perform(c, op, project, agent, payload, never)?
+    let from = ""
+    perform(c, "", op, project, agent, payload, never, mut from)?
 }
 
-/// [[CanvasClient.call]] that gives up when `stop` says so.
-priv fn perform(c: CanvasClient, op: str, project: str, agent: Option<str>, payload: std.json.Value, stop: web.Stop) -> std.json.Value
+/// [[CanvasClient.call]] that gives up when `stop` says so. `board` names the board to ask, the one
+/// in front when empty; `from` becomes the one that answered, also when it refused.
+priv fn perform(c: CanvasClient, board: str, op: str, project: str, agent: Option<str>, payload: std.json.Value, stop: web.Stop, mut from: str) -> std.json.Value
     needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Process }
     fails { McpError }
 {
@@ -209,6 +214,7 @@ priv fn perform(c: CanvasClient, op: str, project: str, agent: Option<str>, payl
         }
         headers.push((ascii_lower(AGENT_HEADER), name.clone()))
     }
+    if !board.is_empty() { headers.push((BOARD_HEADER.clone(), board.clone())) }
     let request = Request {
         url: c.endpoint(op, project),
         base_url: c.base_url(),
@@ -223,6 +229,7 @@ priv fn perform(c: CanvasClient, op: str, project: str, agent: Option<str>, payl
     } else {
         exchange(request, stop)?
     }
+    from = reply.board.clone()
     decode_reply(reply)?
 }
 

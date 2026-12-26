@@ -4,7 +4,9 @@
 namespace mcp
 
 /// Every MCP tool name and the `POST /api/<op>` operation it calls, in catalogue order.
-pub const TOOL_OPS: [(str, str); 36] = [
+pub const TOOL_OPS: [(str, str); 38] = [
+    ("boards_list", "boards.list"),
+    ("board_use", "board.use"),
     ("board_get", "board.get"),
     ("card_add", "card.add"),
     ("card_update", "card.update"),
@@ -641,6 +643,20 @@ priv fn check_number(schema: std.json.Value, n: f64, path: str) -> Option<str> {
 
 fn describe(name: str) -> Spec {
     match name {
+        "boards_list" => spec(
+            "List the open boards",
+            "List the boards open in the window, each a tab: id, name, folder, project, the agents on it, inFront (the person looks at it) and yours (your calls go to it). You stay on your board whatever is in front. Works also when your own board was closed.",
+            [],
+            [],
+        )
+        .read_only()
+        "board_use" => spec(
+            "Go to another open board",
+            "Work on another open board from now on: every later call of this session goes there. Call it when the person asks you to work on another board, or when yours was closed. Card codes, claims and events belong to a board: you leave the old one and give up what you claimed there. Returns the board.",
+            [("board", id("The board's id from boards_list, or its name or folder."))],
+            ["board"],
+        )
+        .idempotent()
         "board_get" => spec(
             "Read the board",
             "Read the board: every card (id, code such as 1A, kind, title, x/y/w/h, and htmlPath, viewport and order for artboards), edges (arrows, each with its own edge id), areas (spaces the person marked out and named, each with its box and the ids of the cards in it) and your open mentions. The person names cards by the code on their face (\"make 1B darker\") and areas by name (\"in Intro\"): find them here.",
@@ -940,14 +956,14 @@ fn describe(name: str) -> Spec {
         .idempotent()
         "projects_list" => spec(
             "List projects",
-            "List all projects (boards) available on the canvas server along with each board's card and artboard counts. Switch between boards by passing project on subsequent calls, or create a new board with project_create.",
+            "List the projects kept with your board, each with its card and artboard counts. Work on another by passing project on later calls, or make one with project_create. For the other boards open in the window call boards_list.",
             [],
             [],
         )
         .read_only()
         "project_create" => spec(
             "Create a project",
-            "Create a new empty project (board) on the canvas server. Use 1-64 ASCII letters, digits, _ or - for name, then pass that name as project on subsequent calls to work on it.",
+            "Create a new empty project, kept with your board. Use 1-64 ASCII letters, digits, _ or - for name, then pass that name as project on subsequent calls to work on it.",
             [(
                 "name",
                 j(r#"{"type":"string","minLength":1,"maxLength":64,"pattern":"^[A-Za-z0-9_-]{1,64}$","description":"Project name: 1-64 ASCII letters, digits, _ or -."}"#),

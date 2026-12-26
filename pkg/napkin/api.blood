@@ -142,6 +142,7 @@ fn run_api(args: ApiArgs)
     }
     let body = read_body(args.body)?
     let url = api_url(args.url, op, args.project)?
+    if normalize_optional(args.board) is .Some(board) { url.query.push("&board=${form_encoded(board)}") }
     let seconds = api_timeout(op, body)
     let headers: Vec<(str, str)> = [("content-type", "application/json")]
     if args.agent is .Some(agent) { headers.push(("x-canvas-agent", agent.clone())) }

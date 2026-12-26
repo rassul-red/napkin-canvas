@@ -109,6 +109,9 @@ pub struct McpServer {
     // The last `agent` and `project` passed explicitly, sticky for the session.
     priv agent: Option<str>
     priv project: Option<str>
+    // The board of the first answer, or of the last `board_use`: every call goes there, whatever the
+    // person has in front. Empty until then, and with a server that has one board only.
+    priv board: str
 }
 
 pub fn McpServer.new(base_url: str, default_agent: Option<str>) -> McpServer {
@@ -126,6 +129,7 @@ pub fn McpServer.with_token(base_url: str, default_agent: Option<str>, token: Op
         client_agent: .None,
         agent: .None,
         project: .None,
+        board: "",
     }
 }
 
@@ -149,8 +153,8 @@ pub fn McpServer.instructions(s: McpServer) -> str {
     let base = s.client.base_url()
     let project = s.default_project.clone()
     let parts: Vec<str> = [
-        "napkin-canvas is a native infinite canvas for any visual HTML/CSS/SVG/image artifact (UI screens, slides, landing pages, posters, diagrams, brand sheets, print/PDFs) that one person and several local agents (Claude Code, Codex, OpenCode, Cursor or any other MCP client) work on at the same time. These tools drive the canvas server already running at $base. Every tool takes project (default $project; sticky once you pass it) and agent: your display name, unique among the agents on this board (e.g. Fable, Codex-2). Pass agent on every call: it labels your live cursor, your badge on what you touch and your claims, and it is how the person tags you (@Name).",
-        "OPEN & FILE-FIRST. Files on disk are the source of truth, and napkin-canvas is an additive live canvas, not a walled garden: feel free to use any of your own tools alongside it (file editors, shell, Python/Node, image generators, web search, browsers, SVG tools, etc.). Create and edit plain .html, .css, .svg or image files directly—the canvas watches them and repaints artboards right after each save, with no MCP call. Use MCP to place or scaffold artboards (artboard_open, artboard_create, artboard_duplicate, or show for a sheet of several), inspect structure (artboard_tree for a compact hierarchy; artboard_inspect for selectors, boxes, computed styles and file:line), see rendered PNGs (artboard_shot), make surgical byte-span edits (artboard_patch), manage fonts (fonts_list, font_install to cache Google Fonts locally with Latin & Cyrillic subsets), export vector PDFs (export_pdf, with compression: original | lossless | share), and coordinate. When napkin-canvas is hosted remotely (NAPKIN_URL + NAPKIN_TOKEN), file_read, file_write (UTF-8 or base64 for images, fonts and SVGs), artboard_create and artboard_patch let you read and write project files directly without SSH, and projects_list / project_create manage multiple boards on the same server. Optional starter recipes live in recipes/.",
+        "napkin-canvas is a native infinite canvas for any visual HTML/CSS/SVG/image artifact (UI screens, slides, landing pages, posters, diagrams, brand sheets, print/PDFs) that one person and several local agents (Claude Code, Codex, OpenCode, Cursor or any other MCP client) work on at the same time. These tools drive the canvas server already running at $base. The person may have several boards open as tabs of one window: you work on the board that was in front at your first call and stay on it, whatever they look at. Go to another only when asked to: boards_list shows the open ones, board_use changes yours. If yours is closed, calls say so and what to do. Every tool takes project (default $project; sticky once you pass it) and agent: your display name, unique among the agents on this board (e.g. Fable, Codex-2). Pass agent on every call: it labels your live cursor, your badge on what you touch and your claims, and it is how the person tags you (@Name).",
+        "OPEN & FILE-FIRST. Files on disk are the source of truth, and napkin-canvas is an additive live canvas, not a walled garden: feel free to use any of your own tools alongside it (file editors, shell, Python/Node, image generators, web search, browsers, SVG tools, etc.). Create and edit plain .html, .css, .svg or image files directly—the canvas watches them and repaints artboards right after each save, with no MCP call. Use MCP to place or scaffold artboards (artboard_open, artboard_create, artboard_duplicate, or show for a sheet of several), inspect structure (artboard_tree for a compact hierarchy; artboard_inspect for selectors, boxes, computed styles and file:line), see rendered PNGs (artboard_shot), make surgical byte-span edits (artboard_patch), manage fonts (fonts_list, font_install to cache Google Fonts locally with Latin & Cyrillic subsets), export vector PDFs (export_pdf, with compression: original | lossless | share), and coordinate. When napkin-canvas is hosted remotely (NAPKIN_URL + NAPKIN_TOKEN), file_read, file_write (UTF-8 or base64 for images, fonts and SVGs), artboard_create and artboard_patch let you read and write project files directly without SSH, and projects_list / project_create manage several projects of a board. Optional starter recipes live in recipes/.",
         "RENDERER & CRAFT. Artboards render natively (an HTML/CSS engine of its own) at a fixed viewport (slide 1920x1080 by default; any preset or [w, h] works). No JavaScript or WebGL runs and remote URLs are blocked at render time—reference local CSS, images, SVGs and cached fonts by relative path (shared .css files reload every artboard that uses them). Modern CSS & SVG work natively: flex, grid with subgrid, columns, sticky, anchor positioning, container queries, :has(), custom properties, oklch and color-mix, linear/radial/conic gradients, backdrop-filter (glassmorphism), background-clip: text, mix-blend-mode, CSS filter (blur, drop-shadow, hue-rotate, contrast, saturate), clip-path, mask-image, text-shadow, 2D and 3D transforms, @font-face, and SVG with CSS on it, feGaussianBlur and feTurbulence grain. An iframe shows srcdoc and .html, .svg and image files of the board folder. Formulas: MathML, or KaTeX's output with its CSS. Animations show the state they end in. Aim for deliberate typography, clear hierarchy and contrast, generous breathing room, and shared CSS tokens across multi-artboard sets (note: blurred/filtered layers rasterize selectively in PDF export while text and paths stay vector). After visual changes, call artboard_shot and check the PNG plus overflows and netFailures (surfaced in both artboard_shot and artboard_inspect) before finishing. Cards carry short codes (1A, 1B, 2A) that the person uses in chat (\"make 1B darker\"); board_get resolves codes, areas (named spaces such as Intro) and arrows.",
         "WORKING TOGETHER. 1) agent_join once with a note on what you will do; agents_list shows who else is here and what they hold. 2) selection_get shows what the person has selected right now (card, artboard, element with file:line): \"this\", \"here\" and \"that heading\" usually mean the selection. 3) agent_claim the artboard, card or area before you edit it; if another agent holds it, pick other work or agent_broadcast to coordinate. Claims are advisory leases that expire; agent_release as soon as you finish. 4) agent_broadcast one-line status updates (\"1A hero done, taking 1B\"); others see them in events_wait. 5) Never edit a file another agent has claimed; if artboard_patch reports a changed revision, re-inspect before retrying.",
         "TAGS. The person writes @agent (any agent; the first to pick it up holds it, never two) or @YourName in notes, often pinned to an exact artboard element. The board cannot wake you: board_get and mentions list open tags whenever you start or finish a piece of work. Answer each with mention_reply, or mention_done when the change itself is the answer, and tell the person in chat too. When idle, call mention_wait: it returns as soon as you are tagged, or timedOut:true, and then you simply call it again. To follow everything live (file reloads, selection changes, presence, claims, broadcasts) use events_wait with since set to next from the previous result.",
@@ -183,6 +187,8 @@ priv fn McpServer.initialize(mut s: McpServer, params: std.json.Value) -> std.js
 // A `tools/call` that has to reach the canvas server.
 priv struct Call {
     op: str
+    // The board it goes to; empty for the one in front.
+    board: str
     project: str
     agent: Option<str>
     arguments: std.json.Value
@@ -256,7 +262,7 @@ priv fn McpServer.tool_call(mut s: McpServer, id: std.json.Value, params: std.js
             }
         }
     }
-    .Forward { id: id.clone(), call: Call { op: move op, project: move project, agent: move agent, arguments: move arguments, progress: move progress } }
+    .Forward { id: id.clone(), call: Call { op: move op, board: s.board.clone(), project: move project, agent: move agent, arguments: move arguments, progress: move progress } }
 }
 
 priv fn is_wait_tool(name: str) -> bool {
@@ -323,13 +329,34 @@ priv fn McpServer.begin(mut s: McpServer, message: std.json.Value) -> Step {
     }
 }
 
-// The `CallToolResult` of one forwarded call.
-priv fn run_call(client: CanvasClient, call: Call, stop: web.Stop) -> std.json.Value needs { Transport } {
+/// What came of one forwarded call.
+pub struct Outcome {
+    // The `CallToolResult`.
+    priv result: std.json.Value
+    // The board that answered, empty when it did not say.
+    priv board: str
+    // The project of the board the agent went to with `board_use`.
+    priv moved: Option<str> = .None
+}
+
+priv fn run_call(client: CanvasClient, call: Call, stop: web.Stop) -> Outcome needs { Transport } {
+    let board = ""
     try {
-        format_tool_result(perform(client, call.op, call.project, call.agent, call.arguments, stop)?)
+        let value = perform(client, call.board, call.op, call.project, call.agent, call.arguments, stop, mut board)?
+        let moved: Option<str> = .None
+        if call.op == "board.use" && value.get_view("board") is .Some(there) { moved = .Some(member_str(there, "project") ?? "") }
+        Outcome { result: format_tool_result(value), board, moved }
     } catch {
-        e => tool_error(e.message())
+        e => Outcome { result: tool_error(e.message()), board }
     }
+}
+
+/// Keeps the session on the board of its first answer, until the agent goes to another.
+priv fn McpServer.settle(mut s: McpServer, outcome: Outcome) {
+    if outcome.board.is_empty() || (outcome.moved.is_none() && !s.board.is_empty()) { return }
+    s.board = outcome.board.clone()
+    // A project named before was one of the other board's.
+    if outcome.moved is .Some(project) { s.project = if is_valid_project(project) { .Some(project.clone()) } else { .None } }
 }
 
 /// Handles one message (or batch) and returns the response to write, or `.None` for
@@ -347,8 +374,10 @@ pub fn McpServer.handle(mut s: McpServer, request: std.json.Value) -> Option<std
             .Silent => {}
             .Forward { id, call } => {
                 let never = web.Stop.new()
-                replies.push(success_response(id, run_call(s.client, call, never)))
+                let outcome = run_call(s.client, call, never)
                 never.release()
+                s.settle(outcome)
+                replies.push(success_response(id, outcome.result))
             }
         }
     }
@@ -378,7 +407,7 @@ pub enum Event {
     Line(Vec<u8>)
     Eof
     Broken(str)
-    Done { seq: u64, result: std.json.Value }
+    Done { seq: u64, outcome: Outcome }
 }
 
 priv struct Job {
@@ -529,10 +558,10 @@ priv fn work(jobs: std.sync.Channel<Job>, events: std.sync.Channel<Event>, calls
         let seq = job.seq
         let stop = web.Stop.new()
         if !std.sync.Shared.with_mutex(calls, { mut c => begin(mut c, seq, stop.share()) }) { stop.stop() }
-        let result = run_call(job.client, job.call, stop)
+        let outcome = run_call(job.client, job.call, stop)
         if move std.sync.Shared.with_mutex(calls, { mut c => end(mut c, seq) }) is .Some(running) { drop_running(move running) }
         stop.release()
-        let _ = events.send(.Done { seq, result: move result })
+        let _ = events.send(.Done { seq, outcome: move outcome })
         continue(0)
     }
 }
@@ -572,9 +601,10 @@ pub fn serve(mut server: McpServer, events: std.sync.Channel<Event>)
                             failure = .Some(why.clone())
                             closing = .Some(std.sys.Clock.now())
                         }
-                        .Done { seq, result } => {
+                        .Done { seq, outcome } => {
                             idle += 1
-                            finish_call(mut server, seq, result, mut flights, mut next_seq, mut waiting)?
+                            server.settle(outcome)
+                            finish_call(mut server, seq, outcome.result, mut flights, mut next_seq, mut waiting)?
                         }
                     }
                     .Err(_) => {}

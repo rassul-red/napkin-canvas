@@ -244,7 +244,7 @@ test "stdio_loop_parse_error_and_order" {
             assert str_at(messages[0], "result.protocolVersion") == "2025-03-26"
             assert at(messages[1], "id").is_null()
             assert error_code(messages[1]) == PARSE_ERROR && error_code(messages[1]) == -32700
-            assert at(messages[2], "result.tools").len() == 36
+            assert at(messages[2], "result.tools").len() == 38
             assert at(messages[3], "id").as_i64() == .Some(3)
             assert error_code(messages[3]) == -32602
         }
