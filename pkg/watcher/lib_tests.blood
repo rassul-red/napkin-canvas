@@ -599,3 +599,35 @@ test "the watcher stops at once" {
         })?
     }
 }
+
+test "a watcher at rest is told of changes, looks around rarely, and at once when it is woken" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.Poll.Live, std.os.Libc, FsEvents, std.tasks.PoolTasks } {
+        std.r#test.with_temp_dir("watch-rest", { dir: str =>
+            let root: str = temp_root(dir)?
+            write(join_path(root, "a.html"), slide("A", "one"))?
+            let w: WorkspaceWatcher = WorkspaceWatcher.start(root)?
+            defer w.close()
+            let events: std.sync.Channel<WatchEvent> = w.subscribe()
+            defer std.sync.Channel.release(move events)
+            assert w.pace() == SWEEP_INTERVAL.ns.to_u64()
+            w.rest(true)
+            assert w.pace() == REST_INTERVAL.ns.to_u64()
+            scope {
+                let loop_task = fork { watch_until_stopped(w) }
+                std.time.sleep(std.time.millis(500))
+                let wrote = try write(join_path(root, "a.html"), slide("A", "two"))
+                assert wrote is .Ok(_)
+                assert events.recv_timeout(1500000000) is .Ok(.ArtboardChanged { .. })
+                // Told of a change that nothing was heard of: only a look around finds it.
+                std.sync.Shared.with_mutex(w.state, { mut s => s.stamps.clear() })
+                std.time.sleep(std.time.millis(2600))
+                assert std.sync.Shared.with_mutex(w.state, { mut s => s.stamps.len() }) == 0
+                w.rest(false)
+                std.time.sleep(std.time.millis(600))
+                assert std.sync.Shared.with_mutex(w.state, { mut s => s.stamps.len() }) > 0
+                w.stop()
+                assert std.tasks.Task.join_ok(move loop_task) == .None
+            }
+        })?
+    }
+}

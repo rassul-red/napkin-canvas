@@ -384,6 +384,12 @@ def agents():
 
 def cost():
     boards = [f"Board {i}" for i in range(1, 11)]; home = home_with("cost", boards); got = {}
+    def threads(said): return re.search(r"switches/s\s+([\d.]+)", said)[1]
+
+    if a.old:
+        w = Window(home, home / boards[0], exe=a.old); time.sleep(20)
+        note("the old version, 1 open:", subprocess.run([sys.executable, "-I", str(HERE / "tools/idle.py"), "--pid", str(w.p.pid), "--seconds", str(a.seconds)], capture_output=True, text=True).stdout.strip())
+        w.p.terminate(); w.p.wait(10); WINDOWS.remove(w)
     for count in (1, 10):
         w = Window(home, home / boards[0]); w.open(*(home / b for b in boards[1:count]))
         for i in range(count): w.key("Tab", control=True); time.sleep(0.5)  # each has been drawn
@@ -392,9 +398,12 @@ def cost():
         found = re.search(r"cpu\s+([\d.]+)%\s+wake-ups/s\s+([\d.]+).*footprint\s+(\d+) MB, at most\s+(\d+)", said)
         if not check(f"measured with {count}", found, said): w.quit(); return
         got[count] = cpu, wakes, now, most = [float(v) for v in found.groups()]
-        note(f"{count:2} open: {now:.0f} MB, at most {most:.0f}; idle {cpu}% of a processor, {wakes} wake-ups/s"); w.quit()
-    check("ten boards take less than three times the memory of one", got[10][2] < 3 * got[1][2], got)
-    check("and wake the Mac no more often than one, give or take", got[10][1] <= got[1][1] + 3 and got[10][0] < 1, got)
+        note(f"{count:2} open: {now:.0f} MB, at most {most:.0f}; idle {cpu}% of a processor, {wakes} wake-ups/s, {threads(said)} switches of threads/s")
+        if OUT: (OUT / f"memory-{count}.txt").write_text(subprocess.run(["vmmap", "--summary", str(w.p.pid)], capture_output=True, text=True).stdout)
+        w.quit()
+    check("a further board takes less than 25 MB", got[10][2] - got[1][2] < 9 * 25, got)
+    # Each open board still has a wait that Blood ends once a second.
+    check("and wakes the Mac no more than twice a second", got[10][1] <= got[1][1] + 9 * 2 and got[10][0] < 0.5, got)
 
 
 # ---- pictures

@@ -111,6 +111,7 @@ fn Screens.open_board(mut s: Screens, record: model.BoardRecord, at: Option<u64>
 /// Opens the board of tab `i` if it is not open yet. Returns why it cannot be opened.
 fn Screens.open_tab(mut s: Screens, i: u64) -> Option<str> needs { AppServices } {
     if s.tabs[i].is_open() { return .None }
+    defer s.arrange_boards()
     let record = s.tabs[i].record.clone()
     // Looked at first: a folder that is gone must not be made anew.
     if (try std.sys.Fs.list(record.folder)) is .Err(why) { return .Some(io_text(why)) }
@@ -258,6 +259,15 @@ fn Screens.move_tab(mut s: Screens, from: u64, to: u64) {
         if s.front == at { s.front = next } else if s.front == next { s.front = at }
         at = next
     }
+    s.arrange_boards()
+}
+
+/// Agents see the boards in the order of the tabs.
+fn Screens.arrange_boards(s: Screens) {
+    if s.server.len_linear() == 0 { return }
+    let ids: Vec<str> = []
+    for i in 0..s.tab_count() { ids.push(s.tabs[i].id.clone()) }
+    std.sync.Shared.with(s.server[0], { b => b.arrange(ids) })
 }
 
 /// Closes tab `i` once what was changed is on disk. Its agents are told; the last one leads to all

@@ -135,6 +135,7 @@ fn Boards.admit(b: Boards, state: AppState) -> bool {
         if position(t, state.id).is_some() {
             false
         } else {
+            state.rest(true)
             t.open.push_linear(state.share())
             t.closed.retain { gone => gone.0 != state.id }
             true
@@ -151,8 +152,29 @@ priv fn drop_arrival(move unsent: std.sync.SendError<AppState>) {
     }
 }
 
-/// Puts the board `id` in front: it answers those who name none.
-pub fn Boards.show(b: Boards, id: str) { std.sync.Shared.with_mutex(b.table) { mut t => if position(t, id).is_some() { t.front = id.clone() } } }
+/// Puts the board `id` in front: it answers those who name none. The others look over their folders
+/// less often, so that ten boards cost about what one does.
+pub fn Boards.show(b: Boards, id: str) {
+    let new = std.sync.Shared.with_mutex(b.table) { mut t =>
+        let new = position(t, id).is_some() && t.front != id
+        if new { t.front = id.clone() }
+        new
+    }
+    if !new { return }
+    Vec.drain_with(move b.all(), { move state => { state.rest(state.id != id); state.release() } })
+}
+
+/// Has agents see the boards in the order of `ids`, which is that of the tabs.
+pub fn Boards.arrange(b: Boards, ids: [str]) {
+    std.sync.Shared.with_mutex(b.table) { mut t =>
+        let at: u64 = 0
+        for id in ids {
+            let .Some(from) = position(t, id) else { continue }
+            t.open.swap(at, from)
+            at += 1
+        }
+    }
+}
 
 /// Reads the artboards of the board `id` ahead, so that an agent's first look at one does not wait
 /// for that.

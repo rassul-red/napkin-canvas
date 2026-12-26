@@ -73,6 +73,11 @@ priv fn two_boards(h: Harness, s: CanvasServer, other: str) needs { PlayServices
     must(list.at("boards.0.id") == deck && list.at("boards.0.yours") == "true" && list.at("boards.0.inFront") == "false", "Ada's own board")?
     must(list.at("boards.1.name") == "other" && list.at("boards.1.yours") == "false" && list.at("boards.1.inFront") == "true", "the board in front")?
 
+    // In the order of the tabs, whichever was opened first; what is not open is passed over.
+    s.boards.arrange([other.clone(), "gone", deck.clone()])
+    let sorted = h.on(deck, "boards.list", "Ada", "{}")?
+    must(sorted.at("boards.0.id") == other && sorted.at("boards.1.id") == deck && sorted.at("boards.1.yours") == "true", "the order of the tabs, not ${sorted.text()}")?
+
     // On purpose, by name. Ada is then on one board, with nothing held on the one left behind.
     must(h.on(deck, "agent.claim", "Ada", "{'targetId':'1A'}")?.status == 200, "a claim")?
     let moved = h.on(deck, "board.use", "Ada", "{'board':'Other'}")?

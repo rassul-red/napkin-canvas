@@ -164,6 +164,9 @@ fn AppState.end(s: AppState) {
     s.collab.wake_all()
 }
 
+/// Whether the board is behind another one.
+fn AppState.rest(s: AppState, resting: bool) { for i in 0..s.watching.len_linear() { s.watching[i].rest(resting) } }
+
 /// Live events of `project` (board saves, presence, selection, reloads, broadcasts).
 pub fn AppState.subscribe(s: AppState, project: str) -> Subscription { s.collab.subscribe(project) }
 
