@@ -43,10 +43,10 @@ test "when the graphics card fails three times the CPU draws the window" {
             let target = mac.metal.new_texture(device, mac.PX_COLOR, 32, 16, 0, 1)
             let f = Frames.on(device, queue, way)
             if way == "refuse" {
-                for k in 1..MOST_FAILURES { assert !f.paint(device, queue, target, 32, 16, p, images) && f.failures == k && !f.is_by_cpu() && !f.lost && f.notice.is_none() }
+                for k in 1..MOST_FAILURES { assert !f.paint(device, queue, target, 32, 16, p, images) && f.failures == k && !f.is_by_cpu() && f.losses == 0 && f.notice.is_none() }
                 assert !f.paint(device, queue, target, 32, 16, p, images)
                 // What was uploaded is gone, and workers make plain images from now on
-                assert f.lost && f.device() == 0
+                assert f.losses == 1 && f.device() == 0
             }
             // Said once
             assert f.is_by_cpu() == (way != "") && f.notice.is_some() == (way != "")

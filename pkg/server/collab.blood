@@ -229,7 +229,8 @@ priv struct Outlook {
 
 priv fn outlook(p: model.PresenceHub, now: u64) -> Outlook {
     let agents = p.agents()
-    for i in 0..agents.len() { agents[i].last_seen_ms = 0 }
+    // Not when it was last here, but whether it goes on working.
+    for i in 0..agents.len() { agents[i].last_seen_ms = if agents[i].is_working(now) { 1 } else { 0 } }
     Outlook { now, agents, claims: p.claims(now) }
 }
 

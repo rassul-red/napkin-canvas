@@ -207,8 +207,8 @@ test "the pool paints regions" {
         let picture = sk.Recorded.new(c.finish(), 100.0, 100.0, [])
         let pool = RasterPool.new()
         // The right half only, at twice the size.
-        pool.submit("card", picture, sk.Rect { x: 50.0, y: 0.0, w: 50.0, h: 100.0 }, (100, 200), .Detail(7), 0)
-        pool.submit("card", picture, sk.Rect { x: 0.0, y: 0.0, w: 100.0, h: 100.0 }, (10, 10), .Texture(512), 0)
+        pool.submit(3, "card", picture, sk.Rect { x: 50.0, y: 0.0, w: 50.0, h: 100.0 }, (100, 200), .Detail(7), 0)
+        pool.submit(3, "card", picture, sk.Rect { x: 0.0, y: 0.0, w: 100.0, h: 100.0 }, (10, 10), .Texture(512), 0)
         pool.close()
         pool.work(|| ())
         for _ in 0..2 {

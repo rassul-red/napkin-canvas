@@ -128,6 +128,12 @@ pub fn ArtboardTextures.clear(mut t: ArtboardTextures) needs { sk.Lib } {
     t.reserved = 0
 }
 
+/// Forgets the jobs under way: nobody will `finish` them.
+pub fn ArtboardTextures.forget_jobs(mut t: ArtboardTextures) {
+    t.pending.clear()
+    t.reserved = 0
+}
+
 fn ArtboardTextures.entry(t: ArtboardTextures, id: str) -> Option<u64> {
     for i in 0..t.entries.len() {
         if t.entries[i].id == id { return .Some(i) }
@@ -340,6 +346,9 @@ pub fn ArtboardDetails.clear(mut d: ArtboardDetails) needs { sk.Lib } {
     d.pending.clear()
 }
 
+/// Forgets the jobs under way: nobody will `finish` them.
+pub fn ArtboardDetails.forget_jobs(mut d: ArtboardDetails) { d.pending.clear() }
+
 priv fn wanted(requests: [DetailRequest], id: str, picture_id: u64) -> bool {
     for i in 0..requests.len() {
         if requests[i].id == id { return requests[i].picture_id == picture_id && !(requests[i].need is .Nothing) }
@@ -423,6 +432,8 @@ pub enum RasterKind {
 
 /// A part of an artboard to paint on a worker thread.
 pub struct RasterJob {
+    /// The board it is for, by a number of the caller's: copies of a board share the ids of its cards.
+    pub owner: u64
     pub id: str
     /// A counted reference that the worker gives back.
     pub picture: sk.Recorded
@@ -463,6 +474,7 @@ pub fn Painted.free(p: Painted) needs { mac.Metal, sk.Lib } {
 
 /// A finished `RasterJob`. `image` is `None` when painting failed.
 pub struct RasterDone {
+    pub owner: u64
     pub id: str
     pub picture_id: u64
     pub kind: RasterKind
@@ -542,7 +554,7 @@ pub fn RasterPool.work(p: RasterPool, notify: || -> ()) needs { mac.Metal, sk.Li
         if job.device != 0 && queue == 0 { queue = mac.metal.new_queue(job.device) }
         let taken_ns = std.perf.now_ns()
         let (image, painted_ns) = paint_region(job.picture, job.source, job.size, job.device, queue, job.kind is .Texture(_))
-        let done = RasterDone { picture_id: job.picture.id(), image, id: job.id, kind: job.kind, asked_ns: job.asked_ns, taken_ns, painted_ns, ready_ns: std.perf.now_ns(), w: job.size.0, h: job.size.1 }
+        let done = RasterDone { owner: job.owner, picture_id: job.picture.id(), image, id: job.id, kind: job.kind, asked_ns: job.asked_ns, taken_ns, painted_ns, ready_ns: std.perf.now_ns(), w: job.size.0, h: job.size.1 }
         job.picture.free()
         if p.done.send(move done) is .Err(_) { return }
         notify()
@@ -550,9 +562,9 @@ pub fn RasterPool.work(p: RasterPool, notify: || -> ()) needs { mac.Metal, sk.Li
 }
 
 /// Queues a job. Its result arrives through `try_recv`.
-pub fn RasterPool.submit(p: RasterPool, id: str, picture: sk.Recorded, source: sk.Rect, size: (i32, i32), kind: RasterKind, device: u64) needs { sk.Lib } {
+pub fn RasterPool.submit(p: RasterPool, owner: u64, id: str, picture: sk.Recorded, source: sk.Rect, size: (i32, i32), kind: RasterKind, device: u64) needs { sk.Lib } {
     picture.retain()
-    if p.jobs.send(RasterJob { id: id.clone(), picture, source, size, kind, device, asked_ns: std.perf.now_ns() }) is .Err(_) { picture.free() }
+    if p.jobs.send(RasterJob { owner, id: id.clone(), picture, source, size, kind, device, asked_ns: std.perf.now_ns() }) is .Err(_) { picture.free() }
 }
 
 /// The next finished job, if any.

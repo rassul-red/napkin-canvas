@@ -209,6 +209,13 @@ fn ArtboardManager.note_doc(mut m: ArtboardManager, card_id: str) {
     if m.known_at(card_id) is .Some(at) { m.artboards[at] = move fresh } else { m.artboards.push(move fresh) }
 }
 
+/// Lets go of every document but one being edited. They load again when they are needed.
+pub fn ArtboardManager.rest(mut m: ArtboardManager) needs { sk.Lib } {
+    let ids: Vec<str> = []
+    for i in 0..m.docs.len() { if !m.is_editing(m.docs[i].id) { ids.push(m.docs[i].id.clone()) } }
+    for id in ids { m.drop_doc(id) }
+}
+
 /// Drops the documents used longest ago past the limit: never `keep`, the pinned one or the one
 /// being edited.
 fn ArtboardManager.evict_idle_docs(mut m: ArtboardManager, keep: str) needs { sk.Lib } {

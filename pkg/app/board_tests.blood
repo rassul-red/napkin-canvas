@@ -27,23 +27,17 @@ test "an undone source edit moves to the redo side" {
     assert undo.len() == 3 && undo[2] == .File("/deck/02.html") && redo.is_empty()
 }
 
-test "a taken port is noticed before a board is opened" {
-    provide { std.sys.Net.Live } {
-        let free = match move (try web.Server.bind(web.Config.new(0))) {
-            .Ok(taken) => {
-                let port = taken.port()
-                let while_taken = port_is_free("127.0.0.1", port)
-                taken.close()
-                (while_taken, port_is_free("127.0.0.1", port))
-            }
-            .Err(_) => (true, false)
-        }
-        assert free == (false, true) && port_is_free("127.0.0.1", 0)
-    }
-}
-
 test "file sizes read as a person writes them" {
     assert byte_size(900) == "900 B" && byte_size(2048) == "2.0 KB" && byte_size(20_480) == "20 KB" && byte_size(3_145_728) == "3.00 MB"
+}
+
+/// A view of the server's board, with nobody to paint for it.
+priv fn quiet_view(running: server.CanvasServer) -> BoardView
+    needs { mac.Metal, sk.Lib, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { AppError }
+{
+    let pool = std.sync.Shared.new(render.RasterPool.new())
+    defer std.sync.Shared.release_with(move pool, { move p => p.release() })
+    BoardView.new(running.state, running.url(), .Dark, Links.new(pool), 1)?
 }
 
 /// Has the window hear that the board is now `board`, as after an agent's change.
@@ -63,8 +57,7 @@ test "what agents do to a note while it is open for typing is kept" {
         let start = noted(model.Board {}, "first")?
         let id = start.cards[0].id.clone()
         provide { model.StoreListener = model.StoreListener.Silent } { running.state.store.save("typing", start)? }
-        let config = AppConfig { workspace_dir: dir, data_dir: "$dir/.canvas-data", project: "typing", host: "127.0.0.1", port: 0, theme: .Dark }
-        let v = BoardView.new(running, config, Links.new())?
+        let v = quiet_view(running)?
         defer BoardView.free(move v)
         let ui = render.Ui.new()
         defer render.Ui.free(move ui)
@@ -104,8 +97,7 @@ test "undo goes through board and file steps in order, past those that agents ha
         let start = noted(deck_board(dir), "first")?
         let note = start.cards[start.cards.len() - 1].id.clone()
         provide { model.StoreListener = model.StoreListener.Silent } { running.state.store.save("undo", start)? }
-        let config = AppConfig { workspace_dir: dir.clone(), data_dir: "$dir/.canvas-data", project: "undo", host: "127.0.0.1", port: 0, theme: .Dark }
-        let v = BoardView.new(running, config, Links.new())?
+        let v = quiet_view(running)?
         defer BoardView.free(move v)
         let ui = render.Ui.new()
         defer render.Ui.free(move ui)
@@ -161,8 +153,7 @@ test "undo and redo take the latest step first, whether it was on the board or i
         // A second card that shows the first slide.
         start.cards.push(artboard_card("twin", path, 0.0, 2000.0, .Some(9)))
         provide { model.StoreListener = model.StoreListener.Silent } { running.state.store.save("order", start)? }
-        let config = AppConfig { workspace_dir: dir.clone(), data_dir: "$dir/.canvas-data", project: "order", host: "127.0.0.1", port: 0, theme: .Dark }
-        let v = BoardView.new(running, config, Links.new())?
+        let v = quiet_view(running)?
         defer BoardView.free(move v)
         let ui = render.Ui.new()
         defer render.Ui.free(move ui)

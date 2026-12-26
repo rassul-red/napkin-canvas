@@ -1,4 +1,4 @@
-/// The board's pointer, keys, buttons and menus.
+/// The board's pointer, keys and buttons.
 namespace app
 
 /// The toolbar's name for an interaction tool.
@@ -59,6 +59,7 @@ pub fn BoardView.on_event(mut v: BoardView, mut ui: render.Ui, event: mac.Event)
         .PointerMoved { x, y } => v.on_pointer_moved(mut ui, model.Point.new(x, y))
         .PointerLeft { .. } => {
             v.it.hovered_element = .None
+            v.cursor_shown = .None
             mac.request_redraw()
         }
         .PointerButton { state, button, x, y, .. } => {
@@ -110,6 +111,10 @@ pub fn BoardView.on_event(mut v: BoardView, mut ui: render.Ui, event: mac.Event)
 
 fn BoardView.on_pointer_moved(mut v: BoardView, mut ui: render.Ui, at: model.Point) needs { AppServices } {
     v.cursor = at
+    if v.cursor_shown.is_none() {
+        mac.set_cursor(.Default)
+        v.cursor_shown = .Some(.Default)
+    }
     if v.minimap_drag { return v.center_on_minimap(at) }
     if v.hud_press { return }
     let before = v.before()
@@ -175,11 +180,12 @@ fn BoardView.on_middle_button(mut v: BoardView, mut ui: render.Ui, at: model.Poi
 }
 
 fn BoardView.update_cursor(mut v: BoardView) needs { mac.Sys } {
+    let .Some(shown) = v.cursor_shown else { return }
     let over_hud = v.it.drag.is_none() && render.hud_hit_test(v.targets, v.cursor).is_some()
     let icon = if over_hud { mac.CursorIcon.Pointer } else { cursor_icon(v.it.cursor_hint()) }
-    if icon == v.cursor_shown { return }
+    if icon == shown { return }
     mac.set_cursor(icon)
-    v.cursor_shown = icon
+    v.cursor_shown = .Some(icon)
 }
 
 fn BoardView.center_on_minimap(mut v: BoardView, at: model.Point) needs { mac.Sys, mac.Waker } {
@@ -197,9 +203,8 @@ fn BoardView.center_on_minimap(mut v: BoardView, at: model.Point) needs { mac.Sy
 
 /// Closes whichever menu is open; whether one was.
 fn BoardView.close_menus(mut v: BoardView) -> bool needs { mac.Sys } {
-    let open = v.pdf_menu || v.menu.is_some()
+    let open = v.pdf_menu
     v.pdf_menu = false
-    v.menu = .None
     if open { mac.request_redraw() }
     open
 }
@@ -208,16 +213,6 @@ fn BoardView.on_hud_click(mut v: BoardView, mut ui: render.Ui, id: str, at: mode
     mac.request_redraw()
     let size = viewport()
     if id != render.HUD_EXPORT_PDF && !id.starts_with(render.HUD_PDF_MENU) { v.pdf_menu = false }
-    if !id.starts_with(render.HUD_BOARDS) { v.menu = .None }
-
-    if id == render.HUD_BOARDS { return v.toggle_menu() }
-    if id == render.HUD_BOARDS_HOME { v.wants_home = true }
-    if id == render.HUD_BOARDS_REVEAL { return v.reveal_folder() }
-    if id == render.HUD_BOARDS_COPY {
-        v.menu = .None
-        return v.put_on_clipboard(v.folder.clone(), "Copied ${v.folder}")
-    }
-    if index_after(id, render.HUD_BOARDS_OPEN_PREFIX) is .Some(row) { return v.open_other_board(row) }
 
     if id == render.HUD_EXPORT_PDF { return v.execute(mut ui, [.ExportPdf], Before {}) }
     if id == render.HUD_PDF_SCOPE_ALL { v.pdf_selected_only = false }
@@ -276,26 +271,6 @@ fn BoardView.on_inspector_click(mut v: BoardView, mut ui: render.Ui, id: str) ne
     if id == render.HUD_INSPECTOR_PIN_AGENT { v.execute(mut ui, [.PinAgentMention(pin)], Before {}) }
 }
 
-fn BoardView.toggle_menu(mut v: BoardView) needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
-    // Read when it opens, so a board opened a moment ago in another window is there.
-    v.menu = if v.menu.is_some() { .None } else { .Some(load_menu(v.folder, v.server_url, model.BoardList.for_user(), model.now_ms())) }
-}
-
-fn BoardView.reveal_folder(mut v: BoardView) needs { AppServices } {
-    v.menu = .None
-    try { launch(reveal_command(v.folder))? } catch { why => v.show_toast("Could not show the folder: ${io_text(why)}") }
-}
-
-/// Opens the board in this row of the menu in a window of its own.
-fn BoardView.open_other_board(mut v: BoardView, row: u64) needs { AppServices } {
-    let .Some(menu) = v.menu.take() else { return }
-    if row >= menu.others.len() { return }
-    let name = menu.others[row].name()
-    let told = "Opening $name in a new window"
-    try { launch(open_command(std.sys.Process.self_path()?, menu.others[row], v.theme))? } catch { why => told = "Could not open $name: ${io_text(why)}" }
-    v.show_toast(told)
-}
-
 /// A click on an agent's avatar frames the card it is working on.
 fn BoardView.focus_agent(mut v: BoardView, name: str) needs { AppServices } {
     for i in 0..v.agents.len() {
@@ -317,10 +292,6 @@ fn BoardView.on_key(mut v: BoardView, mut ui: render.Ui, event: mac.KeyEvent) ne
     let pressed = event.state == .Pressed
     let held = v.modifiers
     let key = shortcut_key(event.logical_key, event.physical_key)
-    if pressed && held.meta && !held.shift && !held.alt && key == "o" {
-        v.wants_home = true
-        return
-    }
     if v.is_typing() {
         if pressed { v.on_editor_key(mut ui, event.logical_key, key, event.text, held.meta, held.shift, held.alt) }
         return

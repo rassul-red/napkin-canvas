@@ -117,27 +117,6 @@ pub fn ActiveTool.from_hit_id(id: str) -> Option<ActiveTool> {
     .None
 }
 
-/// What the menu under the board's name shows: where the open board is saved, and the other
-/// boards this machine has opened.
-pub struct BoardsMenu {
-    /// The open board's folder, written the way a person would (`~/Documents/deck`).
-    pub folder: str
-    /// Where agents reach this window (`http://127.0.0.1:4318`).
-    pub server: str
-    /// The other boards, the most recently opened first.
-    pub others: Vec<BoardsMenuRow>
-    /// How many more boards there are than `others` lists.
-    pub more: u64
-}
-
-/// One of the other boards in a `BoardsMenu`.
-pub struct BoardsMenuRow {
-    pub name: str
-    pub folder: str
-    /// `58 artboards · opened 2 hours ago`.
-    pub detail: str
-}
-
 /// Everything one frame needs, borrowed from the app. Building it is free.
 pub struct SceneState {
     pub board: view model.Board
@@ -183,7 +162,6 @@ pub struct SceneState {
     pub artboard_details: Option<view Map<str, ArtboardDetail>> = .None
     /// Decoded images for image cards keyed by card id.
     pub card_images: view Map<str, CardImage>
-    pub project_name: view str
     pub fps: f32 = 0.0
     pub status_toast: Option<view str> = .None
     /// True while the person is panning, zooming or flinging the camera. Prefers blitting cached
@@ -195,8 +173,6 @@ pub struct SceneState {
     /// When `pdf_menu_open` and some artboards are selected (or one is being edited), exports only
     /// those instead of the entire deck.
     pub pdf_selected_only: bool = false
-    /// The board menu under the project pill, while it is open.
-    pub boards_menu: Option<view BoardsMenu> = .None
 }
 
 /// The card open in Artboard Edit mode.

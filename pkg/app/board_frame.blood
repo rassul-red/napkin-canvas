@@ -58,8 +58,8 @@ fn BoardView.is_fast_camera(v: BoardView, now: u64) -> bool {
     if v.camera_moved_ns is .Some(at) { now.saturating_sub(at) < CAMERA_SETTLE_NS } else { false }
 }
 
-/// Brings everything a frame shows up to date, and draws one.
-pub fn BoardView.redraw(mut v: BoardView, mut frames: Frames, mut ui: render.Ui) needs { AppServices } {
+/// Brings everything a frame shows up to date.
+pub fn BoardView.refresh(mut v: BoardView, mut ui: render.Ui) needs { AppServices } {
     let began = mac.now_ns()
     v.drain_events(mut ui)
     v.sync_manager()
@@ -69,14 +69,11 @@ pub fn BoardView.redraw(mut v: BoardView, mut frames: Frames, mut ui: render.Ui)
     }
     v.wall_ms = model.now_ms() - began / 1_000_000
     v.stats.sync_ms = ms(mac.now_ns() - began)
-    v.draw(mut frames, mut ui)
 }
 
-/// Draws a frame of what is known. Called from the live-resize handler too, which has no other
-/// services.
-pub fn BoardView.draw(mut v: BoardView, mut frames: Frames, mut ui: render.Ui) needs { Drawing } {
-    let now = mac.now_ns()
-    ui.now_ms = now / 1_000_000
+/// Before a frame: moves the camera and brings the textures in line with it. Returns whether another
+/// frame is to follow this one. Called from the live-resize handler too, which has no other services.
+pub fn BoardView.prepare(mut v: BoardView, mut frames: Frames, now: u64) -> bool needs { Drawing } {
     let gliding = v.advance(now)
     if v.toast is .Some(t) && now - t.since_ns >= TOAST_NS { v.toast = .None }
     if v.unpacked_ns is .Some(at) && now - at >= UNPACKED_NS {
@@ -84,23 +81,26 @@ pub fn BoardView.draw(mut v: BoardView, mut frames: Frames, mut ui: render.Ui) n
         sk.give_back()
     }
     let fast = v.is_fast_camera(now)
-    if frames.lost {
-        frames.lost = false
+    if frames.losses != v.losses {
+        v.losses = frames.losses
         v.textures.clear()
         v.details.clear()
     }
     let waiting = v.collect_textures(mut frames)
     v.request_textures(fast, frames.device())
-    let held: Vec<u32> = []
-    v.textures.names(mut held)
-    v.details.names(mut held)
-    frames.keep_only(held)
     v.stats.textures_ms = ms(mac.now_ns() - now)
     v.stats.fast_camera = fast
-    let .Some(frame) = frames.begin() else { return mac.request_redraw() }
-    let targets = v.paint(mut frame.canvas, mut ui, fast)
-    frames.finish(move frame, ui)
-    v.targets = targets
+    gliding || waiting || v.it.is_animating()
+}
+
+pub fn BoardView.texture_names(v: BoardView, mut out: Vec<u32>) {
+    v.textures.names(mut out)
+    v.details.names(mut out)
+}
+
+/// After the frame: `targets` are its controls.
+pub fn BoardView.shown(mut v: BoardView, frames: Frames, targets: Vec<render.HudHitTarget>, now: u64) needs { mac.Sys, sk.Lib } {
+    v.targets = targets.clone()
     v.stats.acquire_ms = ms(frames.waited_ns)
     v.stats.draw_ms = ms(frames.drew_ns)
     v.stats.by_cpu = frames.is_by_cpu()
@@ -109,7 +109,6 @@ pub fn BoardView.draw(mut v: BoardView, mut frames: Frames, mut ui: render.Ui) n
     let unpacked = shot.photo_bytes()
     if unpacked != v.unpacked { v.unpacked_ns = if unpacked >= UNPACKED_BYTES { .Some(now) } else { .None } }
     v.unpacked = unpacked
-    if gliding || waiting || v.it.is_animating() { mac.request_redraw() }
 }
 
 /// Moves a flung camera on by the time since the last frame; whether it still glides.
@@ -125,11 +124,16 @@ fn BoardView.advance(mut v: BoardView, now: u64) -> bool {
     gliding
 }
 
-/// Uploads what the workers finished, a few per frame. Whether more is waiting.
+/// Uploads what the workers finished, a few per frame. Whether more is waiting. What was painted for a
+/// board that has gone to a back tab since is let go of.
 fn BoardView.collect_textures(mut v: BoardView, mut frames: Frames) -> bool needs { gpu.Metal, sk.Lib } {
     let uploaded: u64 = 0
     while uploaded < render.MAX_UPLOADS_PER_FRAME {
         let .Some(done) = std.sync.Shared.with(v.links.pool, { p => p.try_recv() }) else { break }
+        if done.owner != v.serial {
+            if done.image is .Some(i) { i.free() }
+            continue
+        }
         uploaded += 1
         let (asked, taken, painted, ready) = (done.asked_ns, done.taken_ns, done.painted_ns, done.ready_ns)
         let (id, w, h) = (done.id.clone(), done.w, done.h)
@@ -201,7 +205,7 @@ fn BoardView.request_textures(mut v: BoardView, fast: bool, device: u64) needs {
 
 fn BoardView.submit(mut v: BoardView, id: str, source: sk.Rect, size: (i32, i32), kind: render.RasterKind, device: u64) needs { sk.Lib } {
     if (try v.manager.pictures.get(id)) is .Ok(picture) {
-        std.sync.Shared.with(v.links.pool, { p => p.submit(id, picture, source, size, kind, device) })
+        std.sync.Shared.with(v.links.pool, { p => p.submit(v.serial, id, picture, source, size, kind, device) })
         v.stats.pending += 1
     }
 }
@@ -217,7 +221,7 @@ priv fn part_on_screen(r: model.Rect, seen: model.Rect, page: [u32; 2]) -> sk.Re
     sk.Rect { x: left.to_f32(), y: top.to_f32(), w: (right - left).to_f32(), h: (bottom - top).to_f32() }
 }
 
-fn BoardView.paint(v: BoardView, mut c: gfx.Canvas, mut ui: render.Ui, fast: bool) -> Vec<render.HudHitTarget> needs { mac.Sys, sk.Lib } {
+pub fn BoardView.paint(v: BoardView, mut c: gfx.Canvas, mut ui: render.Ui) -> Vec<render.HudHitTarget> needs { mac.Sys, sk.Lib } {
     let images: Map<str, render.Blit> = Map.new()
     let details: Map<str, render.ArtboardDetail> = Map.new()
     for card in v.board.cards {
@@ -269,13 +273,11 @@ fn BoardView.paint(v: BoardView, mut c: gfx.Canvas, mut ui: render.Ui, fast: boo
         artboard_images: images,
         artboard_details: .Some(details),
         card_images: v.manager.card_images,
-        project_name: v.name,
         fps: v.fps,
         status_toast: if status.is_empty() { .None } else { .Some(status) },
-        fast_camera: fast,
+        fast_camera: v.stats.fast_camera,
         pdf_menu_open: v.pdf_menu,
         pdf_selected_only: v.pdf_selected_only,
-        boards_menu: if v.menu is .Some(open) { .Some(open.menu) } else { .None },
     }
     render.draw_canvas_scene(mut c, state, mut ui)
 }

@@ -16,8 +16,8 @@ pub struct Frames {
     failures: u64 = 0
     /// Why the CPU began to draw, until somebody has said it in the terminal: not everybody who draws can.
     pub notice: Option<str> = .None
-    /// The textures are gone: whoever uploaded some has to do it again.
-    pub lost: bool = false
+    /// How often all textures were lost: whoever uploaded some before has to do it again.
+    pub losses: u64 = 0
     /// Of the last frame: waiting for a drawable, then drawing and flushing it.
     pub waited_ns: u64 = 0
     pub drew_ns: u64 = 0
@@ -113,7 +113,7 @@ fn Frames.paint(mut f: Frames, device: u64, queue: u64, target: u64, w: i32, h: 
     }
     f.failures += 1
     if !f.own.is_empty() && (f.own[0].is_broken() || f.failures >= MOST_FAILURES) {
-        f.lost = true
+        f.losses += 1
         if (try f.own.pop()) is .Ok(old) { old.free() }
         if f.failures >= MOST_FAILURES || !f.start(device, queue) { f.notice = .Some("the graphics card failed, frames in a row: ${f.failures}") }
     }
@@ -133,8 +133,22 @@ priv fn paint_by_cpu(device: u64, queue: u64, target: u64, w: i32, h: i32, p: gf
     done
 }
 
-/// Window size in points.
+/// How high the row of tabs is: the window buttons are in its middle.
+priv fn strip_height() -> f64 needs { mac.Sys } {
+    let middle = mac.title_bar().middle
+    if middle > 0.0 { std.f64.clamp((middle * 2.0).round(), 38.0, 52.0) } else { 40.0 }
+}
+
+/// The size of what is under the row of tabs, in points: that of the home screen and of a board.
 priv fn viewport() -> (f64, f64) needs { mac.Sys } {
+    let (w, h) = window_size()
+    (w, std.f64.max(h - strip_height(), 0.0))
+}
+
+priv fn window_size() -> (f64, f64) needs { mac.Sys } {
     let size = mac.surface_size()
     (size.width.to_f64() / size.scale, size.height.to_f64() / size.scale)
 }
+
+/// Says where the text being typed is, in a home screen or a board.
+priv fn place_ime(x: f64, y: f64, w: f64, h: f64) needs { mac.Sys } { mac.set_ime_cursor_area(x, y + strip_height(), w, h) }
