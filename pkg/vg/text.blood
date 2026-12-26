@@ -229,7 +229,7 @@ priv fn dress(x: Cx, w: Words) -> Dress {
             out.at.push(out.own.all.len().to_u32())
             out.own.all.push(copied_style(x, p.id, p.e))
         } else {
-            out.at.push(x.s.entry(p.id).style)
+            out.at.push(entry_of(x, p.id).style)
         }
     }
     out

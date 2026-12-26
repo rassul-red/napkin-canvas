@@ -1148,6 +1148,8 @@ pub struct Styles {
     page_crops: bool = false
     /// By `dom` node id.
     entries: Vec<Entry>
+    /// For SVG elements as a `<use>` shows them, where selectors may find something else.
+    copies: Map<u32, Entry> = Map.new()
     all: Vec<Style>
     svg: Vec<SvgStyle>
     /// Programs of `Len.Calc`.

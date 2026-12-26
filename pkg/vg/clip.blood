@@ -52,6 +52,7 @@ priv fn effect_box(x: Cx, id: u32, which: css.Area, area: layout.Rect, e: Env, m
 
 /// The region a `<clipPath>` leaves, for an element whose bounding box is `box`.
 priv fn clip_shape(x: Cx, id: u32, box: layout.Rect, e: Env, mut f: txt.Fonts) -> gfx.Path needs { sk.Lib } {
+    let x = original(x)
     let empty = gfx.Path.new()
     if e.depth >= MAX_DEPTH { return empty }
     let env = env_at(x, id, e)
@@ -98,7 +99,7 @@ priv fn clip_child(x: Cx, id: u32, up: css.SvgStyle, e: Env, mut f: txt.Fonts) -
         "use" => {
             let at = used_node(x, id, env)
             if at == dom.NONE || !(is_shape(tag_of(x, at)) || tag_of(x, at) == "text") { return .None }
-            let .Some(q) = clip_child(x, at, st, use_env(x, id, x, at, env), mut f) else { return .None }
+            let .Some(q) = clip_child(copy_in(x), at, st, use_env(x, id, x, at, env), mut f) else { return .None }
             let dx = geometry(x, id, "x", .X, e) ?? 0.0
             let dy = geometry(x, id, "y", .Y, e) ?? 0.0
             if dx == 0.0 && dy == 0.0 { q } else { q.transformed(gfx.Matrix.css(move_by(dx, dy))) }
@@ -246,12 +247,14 @@ priv fn side(e: css.Extent, at: f32, size: f32) -> f32 {
 // ---- masks
 
 priv fn mask_is_alpha(x: Cx, id: u32) -> bool {
+    let x = original(x)
     svg_style_of(x, id).mask_alpha
 }
 
 /// Everything the mask paints is white, so its alpha says all there is to say. In a PDF that keeps
 /// it a vector.
 priv fn is_white(x: Cx, id: u32, depth: u32) -> bool {
+    let x = original(x)
     if depth >= MAX_DEPTH { return false }
     let k = first_child(x, id)
     while k != dom.NONE {
@@ -281,6 +284,7 @@ priv fn by_alpha(x: Cx, id: u32) -> bool { mask_is_alpha(x, id) || is_white(x, i
 /// Keeps of the open layer what the mask shows.
 /// `how`: the mask layers of the element, whose `mask-mode` counts.
 priv fn apply_mask(mut c: gfx.Canvas, x: Cx, id: u32, how: Vec<css.Layer>, box: Option<layout.Rect>, e: Env, mut f: txt.Fonts) needs { sk.Lib } {
+    let x = original(x)
     let p = gfx.Paint { blend: gfx.DST_IN, ..gfx.Paint.alpha(1.0) }
     let alpha = by_alpha(x, id)
     if how.len() > 0 && how[0].mask_mode != .MatchSource { alpha = how[0].mask_mode == .Alpha }
@@ -291,11 +295,13 @@ priv fn apply_mask(mut c: gfx.Canvas, x: Cx, id: u32, how: Vec<css.Layer>, box: 
 }
 
 priv fn mask_luma(x: Cx, id: u32) -> gfx.ColorFilter {
+    let x = original(x)
     let luma = gfx.ColorFilter.luma()
     if svg_style_of(x, id).linear_colors { luma.after(gfx.ColorFilter.srgb_to_linear()) } else { luma }
 }
 
 priv fn mask_content(mut c: gfx.Canvas, x: Cx, id: u32, box: Option<layout.Rect>, e: Env, mut f: txt.Fonts) needs { sk.Lib } {
+    let x = original(x)
     if e.depth >= MAX_DEPTH || is_out(x, id) { return }
     let area = box ?? layout.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
     let env = env_at(x, id, e)

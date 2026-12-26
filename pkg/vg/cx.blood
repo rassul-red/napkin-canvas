@@ -14,6 +14,8 @@ struct Cx {
     target: Target
     /// A file of filters that was only parsed: attributes count, styles do not.
     bare: bool = false
+    /// Inside what a `<use>` shows, where style rules may find something else.
+    copy: bool = false
     guests: Option<view Guests> = .None
 }
 
@@ -93,14 +95,21 @@ priv fn plain_svg_style() -> css.SvgStyle {
     css.SvgStyle { fill: .Color(INK), stop_color: INK, flood_color: INK, lighting_color: css.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 } }
 }
 
+priv fn entry_of(x: Cx, id: u32) -> css.Entry {
+    if x.copy { if x.s.copies.get_cloned(id) is .Some(e) { return e } }
+    x.s.entry(id)
+}
+priv fn copy_in(x: Cx) -> Cx { Cx { copy: true, ..x } }
+/// For what is referred to from a copy, such as a gradient: that is the original.
+priv fn original(x: Cx) -> Cx { Cx { copy: false, ..x } }
 priv fn style_of(x: Cx, id: u32) -> view css.Style from x {
-    let i = x.s.entry(id).style
+    let i = entry_of(x, id).style
     if i.to_u64() < x.s.all.len() { x.s.all[i.to_u64()] } else { x.plain }
 }
 /// How much larger than its own px the outermost `<svg>` is drawn.
 priv fn zoom_of(x: Cx, id: u32) -> f32 { style_of(x, id).zoom }
 priv fn svg_style_of(x: Cx, id: u32) -> view css.SvgStyle from x {
-    let i = x.s.entry(id).svg
+    let i = entry_of(x, id).svg
     if i.to_u64() < x.s.svg.len() { x.s.svg[i.to_u64()] } else { x.plain_svg }
 }
 

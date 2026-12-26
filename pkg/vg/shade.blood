@@ -272,6 +272,7 @@ struct Placement {
 }
 
 priv fn place_marker(x: Cx, id: u32, v: Vertex, start: bool, width: f32, e: Env) -> Option<Placement> {
+    let x = original(x)
     let w = attr_length(x, id, "markerWidth", .X, e) ?? 3.0
     let h = attr_length(x, id, "markerHeight", .Y, e) ?? 3.0
     if !(w > 0.0) || !(h > 0.0) { return .None }
@@ -315,6 +316,7 @@ priv fn hard_clip(mut c: gfx.Canvas, w: f32, h: f32) {
 
 /// `lent`: the paints of the shape.
 priv fn marker(mut c: gfx.Canvas, x: Cx, id: u32, v: Vertex, start: bool, lent: Env, width: f32, e: Env, mut f: txt.Fonts) needs { sk.Lib } {
+    let x = original(x)
     let .Some(p) = place_marker(x, id, v, start, width, e) else { return }
     if !invertible(p.m) { return }
     let n = c.save()

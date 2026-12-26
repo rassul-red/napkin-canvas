@@ -14,7 +14,8 @@ at the first try and the last one after a repair, so that all 60 are right now, 
 - **Nothing is loaded from the web.** Google Fonts links, remote images and remote style sheets do not load. `artboard_inspect` lists them in `netFailures`;
   `font_install` fetches a Google Font into the board's folder.
 - **A page stands still.** Animations and transitions show the state they end in, a GIF its first picture, a `<video>` its `poster` or nothing, a `<canvas>`
-  nothing. There is no hovering, scrolling or typing inside an artboard: a scroll area shows its beginning.
+  nothing. There is no hovering, scrolling or typing inside an artboard: a scroll area shows its beginning. An SVG animation that would end with
+  an empty picture, as frames shown once each do, is shown at its start.
 - **Artboards are light** unless the page itself says `color-scheme: dark`. Rules under `prefers-color-scheme: dark` do not apply, whatever the system or the
   app is set to.
 
@@ -22,6 +23,14 @@ at the first try and the last one after a repair, so that all 60 are right now, 
 
 - PNG, JPEG, WebP, GIF, BMP, ICO and SVG are drawn. **AVIF is not**, and neither are HEIC, TIFF and JPEG XL. A `<picture>` or `image-set()` that offers
   another format falls back to it. (An image card placed on the board, not in a page, does show AVIF in the Web UI, where the browser draws it.)
+
+**SVG, all rare**
+
+- An `<image>` that cannot be loaded leaves nothing, where Chrome draws an icon for it. Compressed files (`.svgz`) are not read.
+- Letters on a `<textPath>` can sit a fraction of a pixel elsewhere. In vertical text the same goes for the parts of a line, and `rotate` turns letters
+  around another point.
+- Text in a `clip-path` is cut along its outlines, so its edges are smoothed a little differently.
+- A file whose `<svg>` has no namespace is drawn, which Chrome refuses in files of their own. Check for `xmlns` before you use one elsewhere.
 
 **Text**
 

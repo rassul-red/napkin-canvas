@@ -61,7 +61,7 @@ priv fn source_of(x: Cx, id: u32, own: u64, e: Env, otherwise: u32) -> u32 {
     if !e.used { return id }
     let k = id
     while k != dom.NONE && k != e.use_edge {
-        if is_svg(x, k) && x.s.entries[k.to_u64()].sets(own) { return k }
+        if is_svg(x, k) && entry_of(x, k).sets(own) { return k }
         k = parent_of(x, k)
     }
     otherwise
@@ -134,6 +134,7 @@ priv fn around_origin(x: Cx, st: css.Style, m: [f32; 6], e: Env) -> [f32; 6] {
 
 /// `.None` when the gradient cannot be used and the fallback counts.
 priv fn gradient(x: Cx, id: u32, alpha: f32, box: Option<layout.Rect>, out: [f32; 6], e: Env) -> Option<Brush> {
+    let x = original(x)
     let links = chain(x, id, "linearGradient radialGradient")
     let in_box = chain_word(x, links, "gradientUnits") != "userSpaceOnUse"
     let m = out
@@ -199,6 +200,7 @@ priv fn gradient(x: Cx, id: u32, alpha: f32, box: Option<layout.Rect>, out: [f32
 }
 
 priv fn pattern(x: Cx, id: u32, alpha: f32, box: Option<layout.Rect>, out: [f32; 6], e: Env, mut f: txt.Fonts) -> Option<Brush> needs { sk.Lib } {
+    let x = original(x)
     let links = chain(x, id, "pattern")
     let in_box = chain_word(x, links, "patternUnits") != "userSpaceOnUse"
     let area = box ?? layout.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }

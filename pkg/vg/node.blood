@@ -319,6 +319,7 @@ priv fn far_node(y: Cx, link: str) -> u32 {
 /// Element `at` of `y`, as the `<use>` `id` of `x` shows it.
 priv fn show_used(mut c: gfx.Canvas, x: Cx, id: u32, y: Cx, at: u32, st: css.SvgStyle, e: Env, mut f: txt.Fonts) needs { sk.Lib } {
     if at == dom.NONE { return }
+    let y = copy_in(y)
     let m = move_by(geometry(x, id, "x", .X, e) ?? 0.0, geometry(x, id, "y", .Y, e) ?? 0.0)
     c.concat(gfx.Matrix.css(m))
     let env = use_env(x, id, y, at, e)
@@ -460,6 +461,7 @@ priv fn bounds(x: Cx, id: u32, e: Env, mut f: txt.Fonts) -> Option<layout.Rect> 
 
 priv fn used_bounds(x: Cx, id: u32, y: Cx, at: u32, e: Env, mut f: txt.Fonts) -> Option<layout.Rect> needs { sk.Lib } {
     if at == dom.NONE { return .None }
+    let y = copy_in(y)
     let env = use_env(x, id, y, at, e)
     if tag_of(y, at) is "symbol" | "svg" {
         env.use_w = geometry(x, id, "width", .X, e)
