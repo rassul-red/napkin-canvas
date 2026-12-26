@@ -45,3 +45,20 @@ test "a damaged file has no tabs" {
         assert list.begin().front == 9
     }
 }
+
+test "one window at a time holds the list" {
+    provide { std.sys.Host } {
+        let temp = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move temp)
+        // The first start of all, before there is a folder for it.
+        let list = TabList.beside(BoardList.at("${temp.path()}/home"))
+        let first = move list.hold() ?? return assert false
+        if move list.hold() is .Some(second) {
+            std.sys.Fs.close_quiet(move second)
+            assert false
+        }
+        std.sys.Fs.close_quiet(move first)
+        let next = move list.hold() ?? return assert false
+        std.sys.Fs.close_quiet(move next)
+    }
+}

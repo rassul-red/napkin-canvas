@@ -168,8 +168,6 @@ fn Screens.start_server(mut s: Screens) -> Option<str> needs { AppServices } {
             match move (try server.Boards.bind(wanted)) {
                 .Ok(boards) => {
                     s.port_note = .Some("Port ${s.port} is taken by another window. Agents reach the boards of this one at ${boards.url()}")
-                    // The other window keeps the tabs for the next time.
-                    s.kept = .None
                     s.serve(move boards)
                     .None
                 }
@@ -227,6 +225,7 @@ fn Screens.show(mut s: Screens, i: u64, held: mac.ModifiersState, theme: render.
     let first = !std.mem.replace(mut s.tabs[i].seen, true)
     s.tabs[i].view[0].enter(held, theme, first)
     s.name_front()
+    if first { std.sync.Shared.with(s.server[0], { b => b.warm(s.tabs[i].id) }) }
 }
 
 /// Agents that begin now begin on the board in front.
@@ -320,7 +319,7 @@ fn Screens.on_strip_ask(mut s: Screens, ask: StripAsk) needs { AppServices } {
             s.move_tab(from, to)
             s.keep_tabs()
         }
-        .Pick => if s.showing == .Board { s.show_boards(true) }
+        .Pick => s.show_boards(true)
         .Reveal(i) => try { launch(reveal_command(s.tabs[i].record.folder))? } catch { why => s.tell("Could not show the folder: ${io_text(why)}") }
         .CopyPath(i) => s.put_on_clipboard(s.tabs[i].record.folder.clone())
         .CopyAddress(i) => {
@@ -399,6 +398,14 @@ priv fn sooner(a: Option<u64>, b: u64) -> Option<u64> { .Some(if a is .Some(at) 
 
 // ---- the next time
 
+/// Has this window keep its tabs in `list`, unless another one does.
+fn Screens.hold_tabs(mut s: Screens, list: model.TabList) needs { std.sys.Fs } {
+    if move list.hold() is .Some(file) {
+        s.holds.push_linear(move file)
+        s.kept = .Some(list.clone())
+    }
+}
+
 /// Keeps which tabs there are, for the next time the app opens.
 fn Screens.keep_tabs(mut s: Screens) needs { std.sys.Fs, std.sys.Stdio } {
     let .Some(list) = s.kept.clone() else { return }
@@ -423,15 +430,10 @@ fn Screens.restore(mut s: Screens) needs { AppServices } {
         s.tabs.push_linear(Tab.new(last.boards[i]))
     }
     if s.tab_count() == 0 { return }
-    if s.start_server().is_some() || s.kept.is_none() {
-        // Another window has the port, and most likely the tabs too.
-        Vec.drain_with(std.mem.replace(mut s.tabs, Vec.new_linear<Tab>()), { move t => t.free() })
-        s.port_note = .None
-        return
-    }
     s.settles_at = .Some(mac.now_ns() + SETTLE_NS)
     s.front = front
     while s.showing == .Home && s.tab_count() > 0 { s.go(s.front) }
+    if s.showing == .Board && s.port_note.take() is .Some(note) { s.tell(note) }
 }
 
 /// The first tab whose board is still to be opened.

@@ -21,13 +21,23 @@ priv struct TabsFile {
     starts: u32 = 0
 }
 
-/// Written by one window. Reading never fails: a missing or damaged file has no tabs.
+/// Written by the window that holds it. Reading never fails: a missing or damaged file has no tabs.
 @derive(Eq, Show)
 pub struct TabList {
     priv path: str
 }
 
 pub fn TabList.beside(l: BoardList) -> TabList { TabList { path: std.path.join(l.home(), "tabs.json") } }
+
+/// Takes the list for one window, until what this returns is closed or the program ends. `None` when
+/// another window has it.
+pub fn TabList.hold(t: TabList) -> Option<std.os.Fd> needs { std.sys.Fs } {
+    std.sys.Fs.make_dir_all(parent_of(t.path) ?? ".") ?? ()
+    let file: std.os.Fd = move (try std.sys.Fs.open("${t.path}.lock", .ReadWriteCreate)).ok() ?? return .None
+    if (try std.sys.Fs.lock(file, .ExclusiveNonBlocking)).is_ok() { return .Some(move file) }
+    std.sys.Fs.close_quiet(move file)
+    .None
+}
 
 /// The tabs of the last time, for a start that is about to open them. None after starts that did not
 /// get as far as `save`.

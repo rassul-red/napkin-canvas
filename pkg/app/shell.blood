@@ -52,6 +52,8 @@ pub struct Screens {
 
     /// Where the tabs are kept for the next time; `None` when another window does that.
     kept: Option<model.TabList> = .None
+    /// The hold on that list.
+    holds: Vec<std.os.Fd> = Vec.new_linear<std.os.Fd>()
     /// The tabs of the last time are not kept again before this.
     settles_at: Option<u64> = .None
 
@@ -181,9 +183,9 @@ priv fn run_window(config: HomeConfig, move frames: Frames, move first: Option<R
     let screens = Screens {
         frames: move frames, ui: render.Ui.new(), home: Home.new(list, loader.share(), connect_to(config.port), config.theme ?? system),
         host: config.host.clone(), port: config.port, to_serve: servers.sink(), to_tend: duties.sink(), pool: pool.share(), began_ns: mac.now_ns(),
-        // A window that takes any port is there beside another one, which keeps the tabs.
-        kept: if config.port != 0 && list is .Some(known) { .Some(model.TabList.beside(known)) } else { .None },
     }
+    // A window that takes any port was opened beside another one.
+    if config.port != 0 && list is .Some(known) { screens.hold_tabs(model.TabList.beside(known)) }
     let made: Option<u64> = match move std.hot.try_box_new<Screens>(move screens) {
         .Ok(handle) => .Some(handle)
         .Err(left) => {
@@ -267,8 +269,9 @@ priv fn end(state: u64) needs { AppServices } {
     std.hot.box_put<Screens>(state, move s)
 }
 
-fn Screens.free(move s: Screens) needs { gpu.Metal, sk.Lib, std.sys.Net } {
-    let Screens { frames, ui, home, tabs, server, to_serve, to_tend, pool, .. } = move s
+fn Screens.free(move s: Screens) needs { gpu.Metal, sk.Lib, std.sys.Fs, std.sys.Net } {
+    let Screens { frames, ui, home, tabs, server, to_serve, to_tend, pool, holds, .. } = move s
+    Vec.drain_with(move holds, { move file => std.sys.Fs.close_quiet(move file) })
     Vec.drain_with(move tabs, { move t => t.free() })
     Vec.drain_with(move server, { move boards => release_server(move boards) })
     std.sync.Sink.release(move to_serve)
