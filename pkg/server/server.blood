@@ -103,11 +103,14 @@ priv const SIGNAL_WAIT_NS: u64 = 60_000_000_000
 priv const SIGNAL_SLICE_NS: u64 = 50_000_000
 
 /// Waits for Ctrl+C or `SIGTERM`, which it turns into the stop, or for another to stop the server.
+priv fn wait_on_stop(signals: std.sys.SignalWatcher, stop: web.Stop) needs { std.sys.Signals, std.sys.Clock } {
+    while !stop.wait(SIGNAL_SLICE_NS) { if (std.sys.Signals.try_recv(signals) ?? .None).is_some() { stop.stop() } }
+}
+
 priv fn wait_for_end(signals: std.sys.SignalWatcher, stop: web.Stop) needs { std.sys.Signals, std.sys.Poll, std.sys.Clock } {
-    let .Ok(poller) = try std.sys.Poll.open() else {
-        while !stop.wait(SIGNAL_SLICE_NS) { if (std.sys.Signals.try_recv(signals) ?? .None).is_some() { stop.stop() } }
-        return
-    }
+    // Windows delivers Ctrl+C through a handler, not a file descriptor.
+    if std.sys.Signals.poll_fd(signals) is .None { return wait_on_stop(signals, stop) }
+    let .Ok(poller) = try std.sys.Poll.open() else { return wait_on_stop(signals, stop) }
     let bell: Result<u64, std.sys.IoError> = try {
         let .Some(fd) = std.sys.Signals.poll_fd(signals) else { fail std.sys.io(.Invalid, "signals") }
         std.sys.Poll.register_fd(mut poller, fd, std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
@@ -127,6 +130,7 @@ priv fn wait_for_end(signals: std.sys.SignalWatcher, stop: web.Stop) needs { std
 /// the workspace, if there is one, are on the board; `ready` runs once the port is taken.
 pub fn start_server(config: ServerConfig, mirrored: |u64| -> (), ready: |CanvasServer| -> ()) needs { ServeServices, std.sys.Signals } fails { ServerError } {
     // Before any thread: on Linux a thread that is older than this ends the process when `SIGTERM` comes.
+    // Windows `Signals.open` accepts `Int` and `Term` (close and shutdown). `Usr1` and `Usr2` are `ENOTSUP`.
     let signals = std.sys.Signals.open([.Int, .Term]) catch { e => fail ServerError.internal("Cannot listen for Ctrl+C: ${io_text(e)}") }
     defer signals.close() ?? ()
     let server = CanvasServer.open(config, mirrored)?

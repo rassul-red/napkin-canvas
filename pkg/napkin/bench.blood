@@ -234,7 +234,7 @@ fn progress(json: bool, message: str) needs { std.sys.Stdio } { if !json { note(
 
 fn row(label: str, value: str) needs { std.sys.Stdio } { println("  ${padded(label, 38)} $value") }
 
-fn read_deck(place: str) -> (str, Vec<SourceSlide>) needs { std.sys.Fs, std.sys.Stdio, Sys } fails { Failure } {
+fn read_deck(place: str) -> (str, Vec<SourceSlide>) needs { std.sys.Fs, std.sys.Stdio, sk.Lib } fails { Failure } {
     let deck = try { existing_dir(place)? } catch {
         Failure { message } => fail failure("$message (run from the napkin-canvas checkout or pass --deck <DIR>)")
     }
@@ -252,7 +252,7 @@ fn read_deck(place: str) -> (str, Vec<SourceSlide>) needs { std.sys.Fs, std.sys.
     (deck, slides)
 }
 
-fn run_bench(args: BenchArgs) needs { gpu.Metal, sk.Lib, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, Sys } fails { Failure } {
+fn run_bench(args: BenchArgs) needs { gpu.Metal, sk.Lib, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { Failure } {
     let slides = args.slides
     let json = args.json
     let (deck, sources) = read_deck(args.deck)?

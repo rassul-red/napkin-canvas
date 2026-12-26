@@ -32,12 +32,23 @@ priv fn agent_message(program: str, url: str) -> str {
 
 /// How a terminal can run the program at `exe`: `napkin` when that is what the shell finds in
 /// `path_var`, else its full path, quoted. An app started from the Dock has no `napkin` on its `PATH`.
+/// Windows separates `PATH` with `;`, matches names without case, and runs `napkin.exe`.
 priv fn program_for_terminal(exe: str, path_var: str) -> str needs { std.sys.Fs } {
-    for dir in std.text.split(path_var, ":") {
-        let candidate = std.path.join(dir, "napkin")
-        if !is_file(candidate) { continue }
-        if canonical(candidate) == canonical(exe) { return "napkin" }
-        break
+    let sep = if std.os.target() is .Windows { ";" } else { ":" }
+    let names: Vec<str> = []
+    if std.os.target() is .Windows { names.push("napkin.exe") }
+    names.push("napkin")
+    let wanted = canonical(exe)
+    let stop = false
+    for dir in std.text.split(path_var, sep) {
+        if stop { break }
+        for i in 0..names.len() {
+            let candidate = join_path(dir, names[i].clone())
+            if !is_file(candidate) { continue }
+            if same_file(canonical(candidate), wanted) { return "napkin" }
+            stop = true
+            break
+        }
     }
     if is_plain(exe) { exe.clone() } else { "'${std.text.replace(exe, "'", "'\\''")}'" }
 }

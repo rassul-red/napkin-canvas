@@ -332,6 +332,7 @@ fn wake_later(seconds: f64) needs { SelfTest } {
 pub fn test_wake(ctx: u64) needs { mac.Waker } { mac.wake() }
 
 fn cpu_ns() -> u64 needs { mac.Sys } {
+    if !(std.os.target() is .MacOs) { return 0 }
     let process_cpu_time: u32 = 12
     mac.Kit.uptime(process_cpu_time)
 }

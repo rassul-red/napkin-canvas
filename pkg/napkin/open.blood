@@ -28,7 +28,7 @@ pub fn OpenArgs.theme(a: OpenArgs) -> Option<render.ThemeMode> {
 
 /// Finds what to open. `napkin open deck` means ./deck when there is one, else the board called
 /// deck.
-fn opening(args: OpenArgs) -> Opening needs { std.sys.Env, std.sys.Fs, std.sys.FsSys, Sys } fails { Failure } {
+fn opening(args: OpenArgs) -> Opening needs { std.sys.Env, std.sys.Fs, std.sys.FsSys, sk.Lib } fails { Failure } {
     let out = Opening { host: args.host.clone(), port: args.port, theme: args.theme() }
     let dir = args.dir.clone() ?? return out
     let project = args.project.clone()
@@ -44,7 +44,7 @@ fn opening(args: OpenArgs) -> Opening needs { std.sys.Env, std.sys.Fs, std.sys.F
         }
     }
     out.board = .Some(OpenBoard {
-        data_dir: absolute(data_dir ?? std.path.join(workspace, model.DATA_DIR_NAME)),
+        data_dir: absolute(data_dir ?? join_under(workspace, model.DATA_DIR_NAME)),
         workspace_dir: workspace,
         project,
     })
@@ -52,7 +52,7 @@ fn opening(args: OpenArgs) -> Opening needs { std.sys.Env, std.sys.Fs, std.sys.F
 }
 
 /// Runs the app until its window closes.
-fn show(what: Opening) needs { app.AppHost, Sys } fails { Failure } {
+fn show(what: Opening) needs { app.AppHost, sk.Lib } fails { Failure } {
     if !(std.os.target() is .MacOs) { fail failure(NO_APP) }
     // The board works the same without being on the list.
     if what.board is .Some(board) && model.BoardList.for_user() is .Some(list) { list.note_opened(board.workspace_dir, board.data_dir, board.project) ?? () }
@@ -82,4 +82,4 @@ fn log_ready(board: app.BoardServed, log: Log) needs { std.sys.Clock, std.sys.St
     log.info("canvas_app::app", "canvas ready: agents can connect", [("url", board.url.clone()), ("project", board.project.clone()), ("workspace", board.workspace.clone()), ("cards", "${board.cards}")])
 }
 
-fn run_open(args: OpenArgs) needs { app.AppHost, std.sys.FsSys, Sys } fails { Failure } { show(opening(args)?)? }
+fn run_open(args: OpenArgs) needs { app.AppHost, std.sys.FsSys, sk.Lib } fails { Failure } { show(opening(args)?)? }

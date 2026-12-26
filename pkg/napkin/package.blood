@@ -3,7 +3,6 @@ Package {
     name: "napkin"
     entry: "napkin.main"
     ffi: Ffi {
-        symbols: ["realpath"]
         macos: Link { frameworks: ["Metal"] }
     }
     deps: [

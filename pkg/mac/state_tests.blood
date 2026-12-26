@@ -1,0 +1,10 @@
+namespace mac
+
+test "now_ns does not go backwards" {
+    provide { mac.Waker } {
+        let a = now_ns()
+        let b = a
+        for _ in 0..1000000 { b = now_ns(); if b > a { break } }
+        assert a > 0 && b > a
+    }
+}

@@ -11,12 +11,12 @@ fn listed(folder: str, opens: u32) -> model.BoardRecord {
 }
 
 test "a board is opened by name only when one board has it" {
-    provide { std.sys.Host, std.sys.FsSys, Sys } {
+    provide { std.sys.Host, std.sys.FsSys, sk.Lib } {
         // A folder of our own: the process cwd is not a board, and its name is not one either.
         let scratch = std.test.TempDir.new()?
         defer std.test.TempDir.close_quiet(move scratch)
         let alpha = std.path.join(scratch.path(), "Alpha")
-        std.sys.Fs.make_dir_all(alpha)?
+        std.sys.Fs.create_dir(alpha)?
         let missing = std.path.join(scratch.path(), "missing-deck")
         let known: Vec<model.BoardRecord> = [listed(alpha, 1), listed(missing, 1)]
         let .Some(found) = board_named(known, "ALPHA")? else { fail failure("unexpected") }
@@ -26,7 +26,7 @@ test "a board is opened by name only when one board has it" {
 
         // Two boards with one name: neither is guessed.
         let beta = std.path.join(scratch.path(), "beta")
-        std.sys.Fs.make_dir_all(beta)?
+        std.sys.Fs.create_dir(beta)?
         let .Err(why) = (try board_named([listed(beta, 1), listed(beta, 1)], "beta")) else { fail failure("unexpected") }
         assert why.message.starts_with("2 boards are called")
         assert why.message.split("napkin open").len() == 3

@@ -24,7 +24,7 @@ test "a linked stylesheet applies before layout" {
         let e = Engine.new()
         let d = ArtboardDoc.from_file(mut e, "$DECK/01-cover.html", [1920, 1080], 1.0)?
         let tracked = false
-        for p in d.loaded_assets { if p.ends_with("demo-deck/tokens.css") { tracked = true } }
+        for p in d.loaded_assets { if p.replace("\\", "/").ends_with("demo-deck/tokens.css") { tracked = true } }
         assert tracked && d.depends_on("$DECK/tokens.css") && d.net_failures().is_empty()
         // `.slide` is sized by tokens.css alone.
         let .Some(slide) = hit_of(d, "slide") else { assert false; return }

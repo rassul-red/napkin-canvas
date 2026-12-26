@@ -22,6 +22,10 @@ pub shareable extern service Lib {
     fn empty_words(mut px: [u32]) = "nk_empty_words"
     fn empty_bytes(mut px: [u8]) = "nk_empty_pages"
     fn total_memory() -> u64 = "nk_total_memory_bytes"
+    /// 1 when `out` holds the canonical path and a trailing 0. 0 when `path` does not exist or does not fit.
+    fn canonical(path: std.ffi.CStr, mut out: [u8]) -> i32 = "nk_realpath"
+    /// 1 when `out` holds the directory for a temporary file and a trailing 0.
+    fn temp_dir(mut out: [u8]) -> i32 = "nk_temp_dir"
     // CoreFoundation. The range of `cf_hyphen` is a struct of two numbers, passed as two.
     @target(os: "macos")
     fn cf_string(alloc: u64, bytes: [u8], encoding: u32, external: u8) -> u64 = "CFStringCreateWithBytes"

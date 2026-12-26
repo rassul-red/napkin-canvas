@@ -4,7 +4,7 @@ namespace napkin
 /// Expands files and folders into pages. Folders contribute every discovered artboard in natural
 /// order at its declared viewport; `--width` / `--height` override either axis everywhere.
 fn collect_pdf_pages(inputs: Vec<str>, width: Option<u32>, height: Option<u32>) -> Vec<PageFile>
-    needs { std.sys.Fs, std.sys.Stdio, Sys }
+    needs { std.sys.Fs, std.sys.Stdio, sk.Lib }
     fails { Failure }
 {
     let pages: Vec<PageFile> = []
@@ -36,7 +36,7 @@ fn artboards_in(dir: str) -> Vec<watcher.DiscoveredArtboard> needs { std.sys.Fs,
     found
 }
 
-fn run_pdf(args: PdfArgs) needs { sk.Lib, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, Sys } fails { Failure } {
+fn run_pdf(args: PdfArgs) needs { sk.Lib, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { Failure } {
     let started = now_ms()
     let out = args.out.clone()
     let pages = collect_pdf_pages(args.inputs, args.width, args.height)?

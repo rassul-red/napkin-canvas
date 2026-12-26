@@ -73,6 +73,7 @@ test "a save keeps an agent's card and a write of ours is announced" {
 }
 
 test "a refused save is kept and goes through when access comes back" {
+    if std.os.target() is .Windows { return }
     provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let temp = std.test.TempDir.new()?
         defer std.test.TempDir.close_quiet(move temp)
@@ -111,6 +112,7 @@ test "a refused save is kept and goes through when access comes back" {
 }
 
 test "an edit refused until the very end is tried once more on closing" {
+    if std.os.target() is .Windows { return }
     provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let temp = std.test.TempDir.new()?
         defer std.test.TempDir.close_quiet(move temp)

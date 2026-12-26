@@ -106,7 +106,8 @@ fn play_selection(h: Harness) needs { PlayServices } fails { Trouble } {
 
     // In artboard edit mode the person selected the heading.
     let el = h.ok("artboard.inspect", "", "{'cardId':'1A','selector':'h1'}")?
-    h.ok("selection.set", "", "{'cardIds':['$cover'],'activeArtboardId':'$cover','element':{'artboardId':'$cover','file':'${h.workspace}/01-cover.html','selector':'${el.at("elements.0.selector")}','tag':'h1','line':${el.at("elements.0.line")},'byteSpan':${el.at("elements.0.byteSpan")},'rect':${el.at("elements.0.rect")}}}")?
+    let file = json_text("${h.workspace}/01-cover.html")
+    h.ok("selection.set", "", "{'cardIds':['$cover'],'activeArtboardId':'$cover','element':{'artboardId':'$cover','file':'$file','selector':'${el.at("elements.0.selector")}','tag':'h1','line':${el.at("elements.0.line")},'byteSpan':${el.at("elements.0.byteSpan")},'rect':${el.at("elements.0.rect")}}}")?
     let element = h.ok("selection.get", "", "{'shot':true}")?
     assert element.at("element.tag") == "h1"
     assert element.num("shot.crop.h") == 100.0

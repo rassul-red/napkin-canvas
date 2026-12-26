@@ -9,7 +9,7 @@ priv fn option(args: Vec<str>, flag: str, variable: str) -> Option<str> needs { 
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, sk.Lib, std.tasks.PoolTasks } {
         let args = std.os.args()
         let url = option(args, "--url", "NAPKIN_URL") ?? mcp.DEFAULT_CANVAS_URL.clone()
         let agent = option(args, "--agent", "NAPKIN_AGENT")

@@ -1,0 +1,31 @@
+/// A multibyte name must not be sliced in the middle when a path is classified.
+namespace app
+
+test "a multibyte file name is relative, and a drive path stays absolute" {
+    assert !is_absolute_path("中.html")
+    assert !is_absolute_path("封面.html")
+    assert !is_absolute_path("a日.html")
+    assert !is_absolute_path("C:foo")
+    assert file_name("中.html") == .Some("中.html")
+    assert file_name("封面.html") == .Some("封面.html")
+    assert file_name("a日.html") == .Some("a日.html")
+    assert file_name("C:/Users/示例/封面.html") == .Some("封面.html")
+    assert file_name("dir/a日.html") == .Some("a日.html")
+    assert join_path("boards", "中.html") == "boards/中.html"
+    assert join_path("boards", "封面.html") == "boards/封面.html"
+    assert join_path("boards", "a日.html") == "boards/a日.html"
+    assert join_path("C:/Users/示例", "封面.html") == "C:/Users/示例/封面.html"
+    if std.os.target() is .Windows {
+        assert is_absolute_path("C:\\Users\\示例\\封面.html")
+        assert is_absolute_path("C:/Users/示例/封面.html")
+        assert file_name("C:\\Users\\示例\\封面.html") == .Some("封面.html")
+        assert join_path("D:\\elsewhere", "C:\\Users\\示例\\封面.html") == "C:/Users/示例/封面.html"
+        assert join_path("C:\\Users\\示例", "封面.html") == "C:/Users/示例/封面.html"
+        assert same_file("C:\\Users\\示例\\封面.html", "c:/users/示例/封面.html")
+    } else {
+        assert !is_absolute_path("C:\\Users\\示例\\封面.html")
+        assert !is_absolute_path("C:/Users/示例/封面.html")
+        assert file_name("/tmp/示例/封面.html") == .Some("封面.html")
+        assert join_path("/tmp/示例", "封面.html") == "/tmp/示例/封面.html"
+    }
+}

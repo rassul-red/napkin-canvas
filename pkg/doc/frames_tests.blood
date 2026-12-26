@@ -2,7 +2,10 @@
 namespace doc
 
 priv fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    std.sys.Fs.make_dir_all(path[0..path.rfind("/") ?? 0])?
+    let slash = path.rfind("/") ?? 0
+    let back = path.rfind("\\") ?? 0
+    let cut = if slash > back { slash } else { back }
+    std.sys.Fs.make_dir_all(path[0..cut])?
     std.sys.Fs.write(path, std.bytes.of_str(text))?
 }
 
@@ -60,6 +63,36 @@ test "a frame follows the size of its element" {
     }
 }
 
+test "a windows path stays inside its own drive and folder" {
+    assert path_inside("C:\\board\\a.html", "C:\\board", true)
+    assert path_inside("C:/board/sub/a.html", "C:\\board", true)
+    assert path_inside("c:/Board/a.html", "C:\\board", true)
+    assert !path_inside("c:/Board/a.html", "C:\\board", false)
+    assert !path_inside("C:\\board2\\a.html", "C:\\board", true)
+    assert !path_inside("C:\\board\\a.html", "D:\\board", true)
+    assert !path_inside("C:\\board\\a.html", "/", true)
+    assert path_inside("/board/a", "/board", false) && !path_inside("/board2/a", "/board", false)
+    assert path_inside("\\\\server\\share\\a.html", "\\\\server\\share", true)
+    assert !path_inside("\\\\server\\share2\\a.html", "\\\\server\\share", true)
+    // `\` is a character of a name unless `windows` is set, so this stays one component.
+    assert last_sep("..\\..\\etc\\passwd", false) == 0
+    assert !windows_shaped("..\\..\\etc\\passwd", false)
+    assert windows_shaped("C:\\board\\a.html", true) && last_sep("C:\\board\\a.html", true) == 8
+    provide { sk.Lib, std.sys.Host } {
+        let e = Engine.new()
+        assert real_folder_with("C:\\board\\a.html", true) == ""
+        assert real_folder_with("C:/no/such/a.html", true) == ""
+        if std.os.target() is .Windows {
+            assert e.folder_for(.Some("C:\\board\\a.html"), "") == ""
+            assert e.folder_for(.Some("C:/no/such/a.html"), "") == ""
+            assert e.folder_for(.None, "file:///C:/board/a.html") == ""
+        } else {
+            assert e.folder_for(.Some("C:\\board\\a.html"), "") != ""
+        }
+        e.free()
+    }
+}
+
 test "frames show files of the board's folder and nothing else" {
     provide { sk.Lib, std.sys.Host } {
         std.r#test.with_temp_dir("frames", { dir: str =>
@@ -69,8 +102,15 @@ test "frames show files of the board's folder and nothing else" {
             put("$root/deck/sub/kid.css", ".k{width:77px}")?
             put("$root/deck/top.html", "<p class=t style='width:5px'>top")?
             put("$root/deck/notes.txt", "notes")?
-            std.sys.Fs.symlink("$root/out/secret.html", "$root/deck/link.html")?
-            std.sys.Fs.symlink("$root/out", "$root/deck/folder")?
+            let linked = false
+            try {
+                std.sys.Fs.symlink("$root/out/secret.html", "$root/deck/link.html")?
+                std.sys.Fs.symlink("$root/out", "$root/deck/folder")?
+                linked = true
+            } catch {
+                std.sys.IoError { .. } => {}
+            }
+            if !(std.os.target() is .Windows) { assert linked }
             let frames = ""
             for (id, src) in [("kid", "sub/kid.html"), ("abs", "file://$root/out/secret.html"), ("up", "../out/secret.html"), ("link", "link.html"), ("dir", "folder/secret.html"), ("none", "folder/none.html"), ("txt", "notes.txt"), ("net", "https://example.com/"), ("enc", "%2e%2e/out/secret.html")] {
                 frames.push("<iframe id=$id src='$src'></iframe>")
@@ -83,7 +123,8 @@ test "frames show files of the board's folder and nothing else" {
             let .Some(kid) = framed(d, "kid") else { assert false; return }
             assert framed(kid, "in").is_none() && width_in(kid, "up", "t") == 5.0
             // A file that is not there and one that is get the same answer.
-            assert refused(d, "only files in the folder of its board") == 7
+            // Without the two links, `link`, `dir` and `none` are missing files inside the folder, not escapes.
+            assert refused(d, "only files in the folder of its board") == if linked { 7 } else { 4 }
             assert refused(d, "network access is disabled") == 1 && refused(d, ".html, .svg and image files only") == 1
             for f in ["a.html", "sub/kid.html", "sub/kid.css", "top.html"] { assert f == "a.html" || d.depends_on("$root/deck/$f") }
             assert !d.depends_on("$root/out/secret.html")

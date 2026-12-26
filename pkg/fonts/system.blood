@@ -60,6 +60,7 @@ pub struct Found { path: str, file: ot.File, fonts: Vec<(u32, ot.About)> }
 /// The folders everybody's fonts are in, those that win over others of the same name first.
 pub fn common_dirs() -> Vec<str> {
     if std.os.target() is .MacOs { return ["/System/Library/Fonts", "/System/Library/PrivateFrameworks/FontServices.framework/Resources/Reserved", "/Library/Fonts", "/Network/Library/Fonts"] }
+    if std.os.target() is .Windows { return ["C:\\Windows\\Fonts"] }
     ["/usr/share/fonts", "/usr/local/share/fonts"]
 }
 /// The list of the fonts in some files, which stay mapped. Of two fonts of one PostScript name the first
@@ -231,7 +232,9 @@ pub fn System.styles(s: System, family: str) -> Vec<u32> {
     let key = std.text.lower(family)
     for (a, b) in OWN_NAMES { if key == a { key = b.clone() } }
     if s.named.lookup_str(key) is .Some(v) { return v }
-    if !(std.os.target() is .MacOs) {
+    if std.os.target() is .Windows {
+        for n in windows_stand_ins(key).split("|") { if s.named.lookup_str(n) is .Some(v) { return v } }
+    } else if !(std.os.target() is .MacOs) {
         for n in stand_ins(key).split("|") { if s.named.lookup_str(n) is .Some(v) { return v } }
     }
     []
@@ -239,6 +242,23 @@ pub fn System.styles(s: System, family: str) -> Vec<u32> {
 /// What Chrome on Linux gets for generic names and for fonts of others that Linux has copies of with the
 /// same widths. It asks for `sans-serif` as Arial and for `serif` as Times New Roman, and leaves the rest to fontconfig, whose
 /// order this is; `ui-serif` and its like mean nothing to it there.
+/// What a page gets for a generic name on Windows, where those families ship with the system.
+priv fn windows_stand_ins(key: str) -> str {
+    match key {
+        "sans-serif" | "system-ui" => "segoe ui|arial"
+        "serif" => "georgia|times new roman"
+        "monospace" => "consolas|courier new"
+        "cursive" => "segoe script|comic sans ms"
+        "fantasy" => "impact|segoe ui"
+        "emoji" => "segoe ui emoji|segoe ui symbol"
+        "arial" | "helvetica" => "arial|segoe ui"
+        "times" | "times new roman" => "times new roman|georgia"
+        "courier" | "courier new" => "courier new|consolas"
+        "georgia" => "georgia"
+        _ => "|"
+    }
+}
+
 priv fn stand_ins(key: str) -> str {
     match key {
         "sans-serif" => "liberation sans|arimo|noto sans|dejavu sans|nimbus sans|freesans"

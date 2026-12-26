@@ -1000,14 +1000,23 @@ priv fn deck_cmp(a: model.Card, b: model.Card) -> Ordering {
 }
 
 /// The file a card's `htmlPath` or `image` names: `~/` is `home`, `file://` is dropped,
-/// relative paths are in `base`, links are followed. `None` for remote and `data:` URLs.
+/// relative paths are in `base`, links are followed. A Windows path (`D:\...`, `D:/...`,
+/// `\\server\share`) is already absolute, so it is not joined onto `base` again.
+/// `None` for remote and `data:` URLs.
 pub fn resolve_source_path(raw: str, base: str, home: str) -> Option<str> needs { std.sys.Fs } {
     let path = raw.trim()
     if path.is_empty() || path.starts_with("http://") || path.starts_with("https://") || path.starts_with("data:") { return .None }
-    if path.starts_with("file://") { path = path[7..].clone() }
-    if path.starts_with("~/") { path = std.path.join(home, path[2..].clone()) }
-    if !path.starts_with("/") { path = std.path.join(base, path) }
+    if path.starts_with("file://") { path = file_url_path(path[7..].clone()) }
+    if path.starts_with("~/") || (std.os.target() is .Windows && path.starts_with("~\\")) { path = join_path(home, path[2..].clone()) }
+    if !is_absolute_path(path) { path = join_path(base, path) }
     .Some(canonical(path))
+}
+
+/// `file:///C:/x` keeps a leading `/` after `file://` is dropped. That `/` is the URL's, not a root.
+priv fn file_url_path(path: str) -> str {
+    if !(std.os.target() is .Windows) || path.len() < 4 || path.byte(0) != '/' { return path.clone() }
+    let rest = path[1..path.len()].clone()
+    if rest.byte(1) == ':' && is_absolute_path(rest) { rest } else { path.clone() }
 }
 
 /// The next font size up or down from a CSS `font-size` value (16 px when unknown): about 10% and

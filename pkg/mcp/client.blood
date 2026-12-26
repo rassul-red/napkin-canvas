@@ -185,7 +185,7 @@ pub fn CanvasClient.endpoint(c: CanvasClient, op: str, project: str) -> str {
 /// Calls one operation. Non-2xx responses become [[McpError.Api]] carrying the server's
 /// `{"error": "..."}` message verbatim (with a hint on generic 401 responses).
 pub fn CanvasClient.call(c: CanvasClient, op: str, project: str, agent: Option<str>, payload: std.json.Value) -> std.json.Value
-    needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Process }
+    needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Process, sk.Lib }
     fails { McpError }
 {
     let never = web.Stop.new()
@@ -197,7 +197,7 @@ pub fn CanvasClient.call(c: CanvasClient, op: str, project: str, agent: Option<s
 /// [[CanvasClient.call]] that gives up when `stop` says so. `board` names the board to ask, the one
 /// in front when empty; `from` becomes the one that answered, also when it refused.
 priv fn perform(c: CanvasClient, board: str, op: str, project: str, agent: Option<str>, payload: std.json.Value, stop: web.Stop, mut from: str) -> std.json.Value
-    needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Process }
+    needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Process, sk.Lib }
     fails { McpError }
 {
     let headers: Vec<(str, str)> = [("content-type", "application/json")]

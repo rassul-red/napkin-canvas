@@ -295,7 +295,7 @@ pub extern service Kit {
     fn store(to: Addr, @ptr from: [u64], bytes: u64) -> Addr = "memcpy"
     fn load_obj(mut out: Obj, from: std.ffi.Ptr<Obj>, bytes: u64) -> Addr = "memcpy"
     fn clear_bits(keep: u32, at: Addr) -> i32 = "OSAtomicAnd32OrigBarrier"
-    fn uptime(clock: u32) -> u64 = "clock_gettime_nsec_np"
+    @target(os: "macos") fn uptime(clock: u32) -> u64 = "clock_gettime_nsec_np"
     fn is_main_thread() -> i32 = "pthread_main_np"
     fn call_once(mut never_before: u64, ctx: u64, f: std.ffi.CFn<fn(u64) -> ()>) = "dispatch_once_f"
     fn sigaction(sig: i32, new: Option<Addr>, mut was: SigAction) -> i32 = "sigaction"

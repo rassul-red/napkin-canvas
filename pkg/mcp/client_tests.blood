@@ -46,7 +46,7 @@ test "client_token_auth_debug_redaction_and_loopback" {
     assert !shown.contains(secret)
     assert shown.contains("[redacted]")
 
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, sk.Lib, std.tasks.PoolTasks } {
         let ports: std.sync.Channel<u16> = std.sync.Channel.new(0)
         defer ports.close_drain({ move _ => () })
         let requests: std.sync.Channel<Captured> = std.sync.Channel.new(0)
@@ -80,7 +80,7 @@ test "client_token_auth_debug_redaction_and_loopback" {
 }
 
 test "server_errors_become_tool_errors" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, sk.Lib, std.tasks.PoolTasks } {
         let ports: std.sync.Channel<u16> = std.sync.Channel.new(0)
         defer ports.close_drain({ move _ => () })
         let requests: std.sync.Channel<Captured> = std.sync.Channel.new(0)
@@ -109,7 +109,7 @@ test "server_errors_become_tool_errors" {
 }
 
 test "unreachable_server_is_a_clear_tool_error" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, sk.Lib } {
         let port: u16 = 0
         try {
             let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
@@ -124,6 +124,9 @@ test "unreachable_server_is_a_clear_tool_error" {
         let response = mcp.handle(call_json(1, "board_get", "{}")) ?? .Null
         assert at(response, "result.isError").as_bool() == .Some(true)
         let text = result_text(response)
+        // Blood 0.0.23 has no `IoKind.ConnectionRefused`. `WSAECONNREFUSED` (10061) becomes
+        // `ECONNREFUSED` (Windows 107, Linux 111, macOS 61) and `IoKind.Other`, which
+        // `os_reason` prints as `Connection refused (os error N)` on every OS.
         assert text.starts_with("cannot reach the canvas server at $url (Connection refused (os error ")
     }
 }

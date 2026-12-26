@@ -128,8 +128,8 @@ fn set_mode(path: str, mode: u32) needs { std.sys.Process } fails { Trouble } {
 
 fn parent_of(path: str) -> str {
     let end = path.len()
-    while end > 0 && path.byte(end - 1) != '/' { end -= 1 }
-    if end > 1 { path[..end - 1].clone() } else { "/" }
+    while end > 0 && path.byte(end - 1) != '/' && path.byte(end - 1) != '\\' { end -= 1 }
+    if end > 1 { path[..end - 1].clone() } else if end == 1 { path[..1].clone() } else { "." }
 }
 
 /// Runs `play` against a server over a fresh deck of two pages. What went wrong, or nothing.

@@ -1,7 +1,7 @@
 namespace napkin
 
 test "serve defaults and folders" {
-    provide { std.sys.Host, Sys } {
+    provide { std.sys.Host, sk.Lib } {
         let .Serve(args) = typed(["serve"])? else { fail failure("unexpected") }
         assert args.dir is .None && args.host == "127.0.0.1" && args.port == 4318 && args.project == "default"
         assert args.token is .None && !args.allow_insecure_no_auth && args.allowed_origins.is_empty() && args.public_url is .None
@@ -12,8 +12,9 @@ test "serve defaults and folders" {
         assert deck.port == 0
         let config = server_config(deck)?
         let folder = canonical("examples/demo-deck")?
-        assert folder.starts_with("/") && folder.ends_with("/examples/demo-deck")
-        assert config.workspace_dir == .Some(folder.clone()) && config.data_dir == std.path.join(folder, ".canvas-data")
+        // `/...` on Unix, `D:/...` on Windows. Either way it is the demo deck, from the root.
+        assert already_absolute(folder) && folder.ends_with("/examples/demo-deck")
+        assert config.workspace_dir == .Some(folder.clone()) && config.data_dir == join_under(folder, ".canvas-data")
         assert config.default_project == "demo"
 
         assert server_config(ServeArgs { data_dir: .Some("/tmp/canvas") })?.data_dir == "/tmp/canvas"
@@ -22,7 +23,7 @@ test "serve defaults and folders" {
 }
 
 test "the server gets a clean address and clean origins" {
-    provide { std.sys.Host, Sys } {
+    provide { std.sys.Host, sk.Lib } {
         let config = server_config(ServeArgs {
             token: .Some(" secret-tok-42 "),
             allow_insecure_no_auth: true,

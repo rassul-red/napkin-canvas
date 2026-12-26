@@ -3,7 +3,7 @@ namespace mcp
 
 /// Runs `calls` one after another against a server that answers with `replies`; gives the board and
 /// the request line each was sent with.
-priv fn asked(calls: Vec<(str, str)>, replies: Vec<Scripted>, at: str = "") -> Vec<str> needs { std.sys.Host, std.tasks.Tasks, std.test.Asserts } {
+priv fn asked(calls: Vec<(str, str)>, replies: Vec<Scripted>, at: str = "") -> Vec<str> needs { std.sys.Host, std.tasks.Tasks, std.test.Asserts, sk.Lib } {
     let ports: std.sync.Channel<u16> = std.sync.Channel.new(0)
     defer ports.close_drain({ move _ => () })
     let requests: std.sync.Channel<Captured> = std.sync.Channel.new(0)
@@ -24,7 +24,7 @@ priv fn asked(calls: Vec<(str, str)>, replies: Vec<Scripted>, at: str = "") -> V
 }
 
 test "the first answer says which board a session is on, and only board_use changes it" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, sk.Lib, std.tasks.PoolTasks } {
         let there = r#"{"board":{"id":"bbb","name":"Launch","project":"draft"}}"#
         let sent = asked(
             [
@@ -52,7 +52,7 @@ test "the first answer says which board a session is on, and only board_use chan
 }
 
 test "a server that does not say its board is asked as before" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, sk.Lib, std.tasks.PoolTasks } {
         let old = Scripted { status: 200 }
         let odd = Scripted { status: 200, board: "a b\tc" }
         assert asked([("board_get", "{}"), ("board_get", "{}"), ("board_get", "{}")], [old.clone(), odd, old]) == [
@@ -71,7 +71,7 @@ test "curl tells the board too, and one that cannot is no trouble" {
 }
 
 test "started with the address of a tab, a session is on that board from its first call" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, sk.Lib, std.tasks.PoolTasks } {
         let old = Scripted { status: 200, board: "aaa" }
         assert asked([("board_get", "{}"), ("board_get", "{}")], [old.clone(), old], "/?board=bbb") == ["bbb /api/board.get?project=default", "bbb /api/board.get?project=default"]
     }

@@ -451,6 +451,18 @@ test "numbers are written as Rust writes them" {
     assert plain_f64(1.5e-7) == "0.00000015"
 }
 
+test "an atomic write stays beside the file, including on a drive" {
+    assert sibling_tmp("/dir/a.html", 7, 1) == "/dir/.a.html.7.1.tmp"
+    assert sibling_tmp("dir/a.html", 7, 1) == "dir/.a.html.7.1.tmp"
+    assert sibling_tmp("a.html", 7, 1) == "./.a.html.7.1.tmp"
+    assert sibling_tmp("/a.html", 7, 1) == "/.a.html.7.1.tmp"
+    assert sibling_tmp_with("C:\\dir\\a.html", 7, 1, true) == "C:\\dir\\.a.html.7.1.tmp"
+    assert sibling_tmp_with("C:\\a.html", 7, 1, true) == "C:\\.a.html.7.1.tmp"
+    assert sibling_tmp("C:/dir/a.html", 7, 1) == "C:/dir/.a.html.7.1.tmp"
+    // `\` is a character of a name unless `windows` is set, so this stays one component.
+    assert sibling_tmp_with("..\\..\\etc\\passwd", 7, 1, false) == "./...\\..\\etc\\passwd.7.1.tmp"
+}
+
 test "write atomic replaces the file and returns sha256" {
     provide { std.sys.Host } {
         let overview: str = fixture("02-overview.html")?
@@ -482,18 +494,21 @@ test "write atomic follows a symlink, keeps permissions and reports a missing fo
         let real: str = dir.join("real.html")?
         let link: str = dir.join("link.html")?
         std.sys.write_text(real, "old")?
-        set_mode(real, 0x1A0)?
-        std.sys.Fs.symlink(real, link)?
-        let _ = write_atomic(link, "new")?
-        assert std.sys.Fs.read_text(real)? == "new"
-        assert std.sys.Fs.read_link(link)? == real
-        assert std.sys.Fs.stat(real)?.mode.to_u32() & 0x1FF == 0x1A0
-        assert std.sys.Fs.list(dir.path())?.len() == 2
+        if !(std.os.target() is .Windows) { set_mode(real, 0x1A0)? }
+        let linked = false
+        try { std.sys.Fs.symlink(real, link)?; linked = true } catch { std.sys.IoError { .. } => {} }
+        if linked {
+            let _ = write_atomic(link, "new")?
+            assert std.sys.Fs.read_text(real)? == "new"
+            assert std.sys.Fs.read_link(link)? == real
+            if !(std.os.target() is .Windows) { assert std.sys.Fs.stat(real)?.mode.to_u32() & 0x1FF == 0x1A0 }
+            assert std.sys.Fs.list(dir.path())?.len() == 2
+        }
 
         let lost = try write_atomic(dir.join("no/such.html")?, "x")
         assert lost is .Err(.Io(_))
-        if lost is .Err(e) {
-            assert "$e" == "I/O error: No such file or directory (os error 2)"
+        if !(std.os.target() is .Windows) {
+            if lost is .Err(e) { assert "$e" == "I/O error: No such file or directory (os error 2)" }
         }
     }
 }

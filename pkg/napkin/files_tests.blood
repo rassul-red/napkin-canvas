@@ -2,7 +2,7 @@
 namespace napkin
 
 test "pdf pages expand folders in natural order" {
-    provide { std.sys.Host, Sys } {
+    provide { std.sys.Host, sk.Lib } {
         let deck = "examples/demo-deck"
         let pages = collect_pdf_pages([deck.clone()], .None, .None)?
         let names: Vec<str> = []
@@ -37,7 +37,7 @@ const DIAGNOSED: str = """
     """
 
 test "inspect reports overflows and files that did not load" {
-    provide { sk.Lib, std.sys.Host, Sys } {
+    provide { sk.Lib, std.sys.Host } {
         let scratch = std.test.TempDir.new()?
         defer std.test.TempDir.close_quiet(move scratch)
         let file = std.path.join(scratch.path(), "diag.html")
@@ -66,12 +66,12 @@ test "inspect reports overflows and files that did not load" {
     }
 }
 
-fn patched(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, Sys } fails { Failure } {
+fn patched(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, sk.Lib } fails { Failure } {
     if typed(args)? is .Patch(read) { run_patch(read)? } else { fail failure("not a patch") }
 }
 
 test "a patch changes one line and a dry run nothing" {
-    provide { std.sys.Host, Sys } {
+    provide { std.sys.Host, sk.Lib } {
         let scratch = std.test.TempDir.new()?
         defer std.test.TempDir.close_quiet(move scratch)
         let file = std.path.join(scratch.path(), "slide.html")

@@ -78,9 +78,20 @@ fn ServerConfig.settled(given: ServerConfig) -> ServerConfig fails { ServerError
 /// The id of the board that `folder` is, with its data in `data_dir`, whether or not it is open.
 pub fn board_id(folder: str, data_dir: str, project: str) -> str needs { std.sys.Fs } {
     let place = resolved_or_same(folder)
-    // The usual one is only made when the board is first opened.
-    let data = if data_dir == join_path(folder, model.DATA_DIR_NAME) { join_path(place, model.DATA_DIR_NAME) } else { resolved_or_same(data_dir) }
-    watcher.sha256_hex(std.bytes.of_str("$place\n$data\n$project"))[..12].clone()
+    // The usual one is only made when the board is first opened. Windows writes that same folder
+    // with `\` or `/`, so the spelling is compared by its parts, not as one string.
+    let data = if same_written_path(data_dir, join_path(folder, model.DATA_DIR_NAME)) {
+        join_path(place, model.DATA_DIR_NAME)
+    } else {
+        resolved_or_same(data_dir)
+    }
+    watcher.sha256_hex(std.bytes.of_str("${id_spelling(place)}\n${id_spelling(data)}\n$project"))[..12].clone()
+}
+
+/// One spelling for a board id. On Windows `\` matches `/` and ASCII letters fold.
+priv fn id_spelling(path: str) -> str {
+    let flat = slash_form(path)
+    if std.os.target() is .Windows { lower(flat) } else { flat }
 }
 
 /// Opens a board on `worker`, ending with `stop`. `config` is a settled one.
@@ -113,7 +124,7 @@ fn AppState.open(config: ServerConfig, worker: DocWorkers, stop: web.Stop) -> Ap
         worker: worker.share(),
         guard: move guard,
         workspace,
-        home: std.sys.Env.var("HOME") ?? "",
+        home: model.home_dir() ?? "",
         watching: move watching,
         stop: stop.share(),
         closed: web.Stop.new(),

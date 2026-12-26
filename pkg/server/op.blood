@@ -196,9 +196,12 @@ priv fn from_board<T>(move outcome: Result<T, model.ModelError>) -> T fails { Se
 priv fn resolve_file(ctx: Ctx, said: str) -> str needs { std.sys.Fs } fails { ServerError } {
     let raw: str = said.trim().clone()
     if raw.is_empty() { fail ServerError.bad_request("The file path is empty") }
+    let shown = debug_str(raw)
+    if raw.contains("\u{0}") || (rejects_backslash() && raw.contains("\\")) { fail ServerError.bad_request("Invalid path $shown") }
+    if has_parent_step(raw) { fail ServerError.bad_request("Path $shown must not contain `..`") }
     let path: str = raw.clone()
-    if raw.starts_with("~/") { path = join_path(ctx.state.home, raw[2..].clone()) }
-    if !path.starts_with("/") { path = join_path(ctx.state.project_root(ctx.project)?, path) }
+    if raw.starts_with("~/") || raw.starts_with("~\\") { path = join_path(ctx.state.home, raw[2..].clone()) }
+    if root_kind(path) is .Relative { path = join_path(ctx.state.project_root(ctx.project)?, path) }
     let found: Option<str> = try real_path(path)
     let .Some(file) = found else { fail ServerError.not_found("No file at $path: write it first, then pass its path") }
     if !is_file(file) { fail ServerError.bad_request("$file is not a file") }
