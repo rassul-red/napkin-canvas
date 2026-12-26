@@ -55,7 +55,7 @@ Install the Blood toolchain named in `workspace.blood` (see [CONTRIBUTING.md](CO
 | `watcher` | The debounced file watcher, and telling the app's own writes from outside edits | `lib.blood` |
 | `web`, `server` | HTTP and SSE, and every operation agents call | `routes.blood`, `collab.blood` |
 | `mcp` | The stdio MCP bridge: tool names, schemas, descriptions, the `initialize` instructions | `tools.blood`, `server.blood` |
-| `app` | The macOS window: event loop, input, edit mode, home screen, saving | `shell.blood`, `board.blood`, `input.blood`, `home.blood` |
+| `app` | The macOS window: event loop, tabs, input, edit mode, home screen, saving | `shell.blood`, `tabs.blood`, `board.blood`, `input.blood`, `home.blood` |
 | `napkin` | The `napkin` binary and its subcommands | `main.blood` |
 | `gfx`, `gpu` | Drawings as plain values, and playing them on the graphics card for the window. `render/gpu_tests.blood` compares the result with `ras` | `gfx/canvas.blood`, `gpu/play.blood` |
 | `ras`, `shot`, `ot`, `pix` | Pixels on the CPU, a recording as a finished picture, font files and shaping, picture files | `ras/canvas.blood`, `shot/shot.blood`, `ot/face.blood`, `pix/photo.blood` |
@@ -146,8 +146,8 @@ HOME=$S NAPKIN_HOME=$S/.napkin NAPKIN_QA_SOCK=$S/qa.sock target/release/napkin o
 `NAPKIN_QA_SOCK` turns on a local socket for testing (`pkg/app/qa.blood`). It answers only the user
 the app runs as. Each connection takes one JSON command and answers with the state of the screen after the next frame.
 The commands are `state`, `redraw`, `move`, `click`, `double_click`, `drag`, `wheel`, `click_hud`
-(by control id), `element_rect`, `shortcut`, `editor_key`, `ime_commit`, and on the home screen
-`open_folder`. The `state` answer includes `window_id`, so a picture of the window is
+(by control id), `element_rect`, `shortcut`, `editor_key`, `ime_commit`, `quit`, and on the home screen
+`open_folder`. `real_key` and `real_mouse` post AppKit events to the program itself, which then go the way of real ones. The `state` answer includes `window_id`, so a picture of the window is
 `screencapture -x -o -l <window_id> out.png`.
 
 Set `NAPKIN_QA_QUIET=1` beside it when someone is using the Mac: the window opens behind all others, takes neither the
@@ -179,8 +179,9 @@ socket are not a real mouse: say so when you report what you tested.
 - **Non-Latin text.** Text on the board and in the interface goes through `pkg/render/text_block.blood`,
   which finds fonts for every script and orders lines that run right to left. Draw and measure new
   labels with it, and test one with a Hebrew or Chinese name.
-- **One window, one port.** Switching boards in a window keeps the port, so a connected agent's
-  next call lands on the board now open. Do not assume a port means a folder.
+- **One window, one port, many boards.** Every tab is served on the same port. A call that names no board
+  (`x-canvas-board`) goes to the one in front, as bridges up to 0.2.2 and `curl` do. Keep that working, and do not
+  assume a port means a folder.
 
 ## Commits and pull requests
 

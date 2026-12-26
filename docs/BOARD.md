@@ -3,6 +3,7 @@
 `napkin open DIR`, or a click on the home screen, shows the artboards of a folder as cards, in the order of their file names. The app watches the folder. When any editor or agent saves a file, its artboard is drawn again.
 
 - [Where your boards are](#where-your-boards-are)
+- [Tabs](#tabs)
 - [Artboard files](#artboard-files)
 - [Moving around](#moving-around)
 - [Tools](#tools)
@@ -17,12 +18,28 @@ The app remembers every folder you open:
 
 - **On the home screen**, which is what the app and `napkin open` start with, every board is a card with a picture of its first artboards, its folder, and when you last opened it. Click a card or press `Enter` to open it, move with the arrow keys, or type to search by name. **New board…** (`Cmd+N`) makes a folder in `~/Napkin`, or where you choose, and opens it. **Open folder…** (`Cmd+O`) opens a folder you already have. You can also drop a folder on the app's icon in the Dock, or use **Open With** in Finder.
 - **The `⋯` on a card** has **Open in a new window** (also `Cmd` and click, or `Cmd+Enter`), **Show in Finder**, **Copy path** and **Remove from the list**. Removing never deletes files. A board whose folder was moved or deleted stays on the list, marked as gone, until you remove it.
-- **On a board**, `Cmd+O` goes back to the home screen. The board and its server stay open behind it until you open another board, and `Esc` returns to it. A click on the board's name at the top left opens a menu with **All boards**, the folder of this board, and your other boards. A board you click there opens in a window of its own.
+- **On a board**, `+` beside the tabs, `Cmd+T` or `Cmd+O` opens a short list over the board. Type to search and press `Enter`: the board opens in a new tab, or its tab comes to the front if it is open already. **All boards** there leads to the home screen. Your tabs stay, and a click on one, or `Cmd+W`, goes back.
 - **In a terminal**, `napkin boards` prints the same list, and `napkin open NAME` opens a board by the name of its folder. Boards that are older than the list are found with `napkin boards --scan`.
 
-The list is one small file, `~/.napkin/boards.json`. The pictures on the home screen are next to it, in `~/.napkin/previews`. `NAPKIN_HOME` moves both.
+The list is one small file, `~/.napkin/boards.json`. Next to it are your open tabs, in `tabs.json`, and the pictures on the home screen, in `previews`. `NAPKIN_HOME` moves them all.
 
-Boards you open one after another in the same window share its port, so a connected agent works on the board that is open. Another window runs its own server on a free port, and the first one keeps `4318`. The menu under the board's name shows the address.
+## Tabs
+
+Every board you open is a tab. A board in the back stays open: it watches its folder, saves, and answers its agents. A green dot on a tab says that an agent is working there.
+
+| Input | What it does |
+|---|---|
+| `Cmd+T`, `Cmd+O` or `+` | Open a board |
+| `Ctrl+Tab` and `Ctrl+Shift+Tab`, or `Cmd+Shift+]` and `Cmd+Shift+[` | Next and previous tab |
+| `Cmd+1` to `Cmd+8`, and `Cmd+9` | That tab, and the last one |
+| `Cmd+W`, the `×` on a tab, or a middle click on it | Close the tab. Your work is saved |
+| `Cmd+Shift+T` | Open the tab you closed last, where it was |
+| Drag a tab | Change the order |
+| Click the tab in front, or right-click any tab | Menu: show the folder, copy its path, copy the address for agents, open in a new window, close |
+
+The app opens with the tabs you had. `napkin open DIR` opens that folder alone.
+
+**Windows, ports and agents.** A window runs one server on one port for all its tabs. The first window has port `4318`, another one takes a free port. An agent works on the board that was in front at its first call, and stays there whatever tab you look at. To send it to another board, name the board in its chat, or paste the address from the menu of the tab. If you close the tab of an agent, it is told so, and it can go on when the board is open again.
 
 ## Artboard files
 

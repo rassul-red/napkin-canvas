@@ -76,7 +76,8 @@ Good to know:
 
 - If the client does not find `napkin` on its `PATH`, write the full path to the program: `/Applications/Napkin Canvas.app/Contents/MacOS/napkin`, or what `which napkin` prints.
 - Without `--agent` the name on the board comes from the client (`claude-code` becomes `Claude`, `opencode` becomes `Opencode`). Give a name when two sessions of the same agent share a board. A name has 1 to 24 characters from `A–Z a–z 0–9 _ . -` and starts with a letter or digit.
-- `NAPKIN_PROJECT` sets the board that is used when a call names none.
+- With several boards open as [tabs](BOARD.md#tabs), an agent stays on the one that was in front at its first call. `board_use` takes it to another. To start on a certain board, use the address from the menu of its tab as `NAPKIN_URL`: `http://127.0.0.1:4318/?board=ID`.
+- `NAPKIN_PROJECT` sets the project of the board that is used when a call names none.
 - `mention_wait` and `events_wait` send a sign of life while they wait, so clients that stop a tool after 60 seconds of silence stay connected.
 - For a server on another machine, see [deploy/README.md](../deploy/README.md#4-connecting-remote-coding-agents-mcp--cli).
 
@@ -84,6 +85,7 @@ Good to know:
 
 | Group | Tools |
 |---|---|
+| Open boards | `boards_list`, `board_use` |
 | Board | `board_get`, `card_add`, `card_update`, `card_delete`, `connect`, `disconnect`, `board_restore`, `show`, `draw` |
 | Artboards | `artboard_list`, `artboard_open`, `artboard_create`, `artboard_duplicate`, `artboard_inspect`, `artboard_tree`, `artboard_patch`, `artboard_shot`, `export_pdf` |
 | Fonts | `fonts_list`, `font_install` |
@@ -151,7 +153,9 @@ curl -s -X POST 'http://127.0.0.1:4318/api/board.get?project=default' \
 ```
 
 - `POST /api/{op}?project=NAME` takes a JSON body. The header `X-Canvas-Agent` names the agent.
-- An error is `{"error": "..."}` with a status that fits: 400, 403, 404, or 409 for a claim that someone else holds or a revision that has changed. A 409 has details such as `holder`.
+- The header `X-Canvas-Board`, or `?board=`, names one of the open boards by its id, name or folder. `boards.list` lists them. A call without it goes to the board in front, so a script that has to stay on one board should send it. Every answer says in the same header which board it is from. `napkin api` has `--board` for it.
+- A board that is not open is a 410 that says what to do.
+- An error is `{"error": "..."}` with a status that fits: 400, 403, 404, 410, or 409 for a claim that someone else holds or a revision that has changed. A 409 has details such as `holder`.
 - A file or folder that the server cannot read or write is a 500 that names it: `{"error": "...", "path": "..."}`. When the system refused access, for example because macOS took a permission away, the answer also has `"code": "permission_denied"` and a `hint` on how to give it back.
 - `card.delete` with a `kind` and no `id` or `ids` would delete every card of that kind. It does so only with `"all": true`.
 - `GET /api/events?project=NAME` is a stream of what happens on the board (Server-Sent Events).

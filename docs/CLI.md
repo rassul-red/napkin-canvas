@@ -13,7 +13,7 @@ On a Mac [the installer](../README.md#get-it-running) links it into `~/.local/bi
 
 | Command | What it does |
 |---|---|
-| `napkin open [DIR]` | Opens a folder of artboards in the app and starts the server for agents. Without `DIR` it opens the home screen, which lists your boards. `napkin open .` opens the current folder. `DIR` can also be the name of a board on `napkin boards`. Options: `--project`, `--host`, `--port` (default `4318`), `--data-dir` (default `<DIR>/.canvas-data`), `--light`, `--dark`. |
+| `napkin open [DIR]` | Opens a folder of artboards in the app and starts the server for agents. Without `DIR` it opens the [tabs](BOARD.md#tabs) you had, or the home screen, which lists your boards. `napkin open .` opens the current folder. `DIR` can also be the name of a board on `napkin boards`. Options: `--project`, `--host`, `--port` (default `4318`), `--data-dir` (default `<DIR>/.canvas-data`), `--light`, `--dark`. |
 | `napkin serve [DIR]` | Runs the server without a window (HTTP and SSE), watches `DIR` if you give one, and prints the address and how to connect agents. It takes the same `--project`, `--host`, `--port` and `--data-dir`. For servers on a network there are `--token`, `--allow-insecure-no-auth`, `--allowed-origin` and `--public-url`: see [deploy/README.md](../deploy/README.md). |
 | `napkin boards` | Lists the boards you have opened, the last one first, with their folders. `--scan [DIR]` finds boards that are already on disk (in your home folder if you name none). `--forget FOLDER` and `--prune` take boards off the list and do not touch their folders. `--json`. |
 | `napkin mcp` | Connects an agent to a running server over MCP. Options: `--url`, `--agent`, `--token`. Only JSON-RPC goes to stdout, logs go to stderr. See [Connecting agents](MCP.md). |
@@ -21,7 +21,7 @@ On a Mac [the installer](../README.md#get-it-running) links it into `~/.local/bi
 | `napkin pdf INPUTS... -o OUT` | Writes `.html` files and folders as one PDF. Folders are read in natural order (`2` before `10`), and each page has the size of its artboard. Options: `--width`, `--height`, `--compression original\|lossless\|share`, `--json`. |
 | `napkin inspect FILE` | Prints JSON for every element: tag, selector, box, computed styles, text, line and byte positions, and also `overflows` and `netFailures`. `--selector` picks elements, `--x` with `--y` asks what is at a point, `--limit` (default 100) sets how many. `--tree` prints a short outline, `--max-depth` limits it. |
 | `napkin patch FILE --selector CSS` | Changes one element in the file: `--text`, `--style K=V` (can be repeated; `K=` removes it), `--nudge DX,DY`, `--resize W,H` (`640,` or `,360` for one side), `--hide`, `--show` or `--delete`. `--dry-run` only shows the change. `--json`. |
-| `napkin api OP [JSON]` | Calls one operation of the server and prints the answer. The JSON can be written on the line, read from stdin (`-`) or from a file (`@file.json`). Names of MCP tools such as `board_get` work too. `--fields` prints what the operation takes and needs no server. |
+| `napkin api OP [JSON]` | Calls one operation of the server and prints the answer. The JSON can be written on the line, read from stdin (`-`) or from a file (`@file.json`). Names of MCP tools such as `board_get` work too. `--board` names the open board to ask by name, folder or id, the one in front if not given. `--fields` prints what the operation takes and needs no server. |
 | `napkin bench` | Measures the engine: see [Benchmarks](BENCHMARKS.md). |
 
 `shot`, `pdf`, `inspect` and `patch` work on files directly and need no server. Everything except the window also runs on Linux.
@@ -116,7 +116,8 @@ An option on the command line wins over the variable.
 | `NAPKIN_URL` | `mcp`, `api` | The address of the server, `http://127.0.0.1:4318` if not set |
 | `NAPKIN_AGENT` | `mcp`, `api` | The agent's name on the board |
 | `NAPKIN_TOKEN` | `serve`, `mcp`, `api` | The token of a server that asks for one |
-| `NAPKIN_PROJECT` | `serve`, `mcp`, `api` | The board, `default` if not set |
+| `NAPKIN_BOARD` | `api` | Same as `--board` |
+| `NAPKIN_PROJECT` | `serve`, `mcp`, `api` | The project of the board, `default` if not set |
 | `NAPKIN_HOST`, `NAPKIN_PORT`, `NAPKIN_DATA_DIR` | `serve` | Same as `--host`, `--port`, `--data-dir` |
 | `NAPKIN_ALLOW_INSECURE_NO_AUTH`, `NAPKIN_ALLOWED_ORIGINS`, `NAPKIN_PUBLIC_URL` | `serve` | For servers on a network: see [deploy/README.md](../deploy/README.md) |
 | `NAPKIN_HOME` | all | The folder of the boards list and its pictures, `~/.napkin` if not set |
