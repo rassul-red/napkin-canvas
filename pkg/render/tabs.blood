@@ -20,14 +20,21 @@ pub const TAB_MENU_CLOSE: str = "tab-menu:close"
 priv const TAB_H: f32 = 28.0
 priv const TAB_GAP: f32 = 2.0
 priv const TAB_MIN_W: f32 = 84.0
+/// No tab gives way to others below this: less of a name tells nobody which board it is.
+priv const TAB_TIGHT_W: f32 = 132.0
 priv const TAB_MAX_W: f32 = 220.0
-/// On both sides of the name, with room for the live dot on the left and the close button on the right.
+/// On both sides of the name while there is room, with the live dot on the left and the close button on
+/// the right.
 priv const TAB_PAD: f32 = 26.0
+/// On both sides of a name that needs more, and on its left beside the dot.
+priv const TAB_TIGHT_PAD: f32 = 12.0
+priv const TAB_DOT_PAD: f32 = 24.0
 priv const PLUS_W: f32 = 28.0
 /// What always stays free at the right end, to move the window by.
 priv const STRIP_FREE: f32 = 64.0
-/// The fade where tabs are scrolled out of view.
+/// The fade where tabs are scrolled out of view, and that of a name under the close button.
 priv const FADE_W: f32 = 18.0
+priv const NAME_FADE_W: f32 = 14.0
 
 pub struct TabLabel {
     pub name: str
@@ -49,12 +56,12 @@ pub struct TabRow {
 priv fn tab_font(ui: Ui) -> sk.Font needs { sk.Lib } { ui_font(ui, 12.5, .Medium) }
 
 /// `left` is where the window buttons end. Tabs are as wide as their names while there is room; then
-/// the widest give way first, down to a least width, and past that the row scrolls.
+/// the widest give way first, down to `TAB_TIGHT_W`, and past that the row scrolls.
 pub fn TabRow.new(mut ui: Ui, size: (f32, f32), left: f32, labels: [TabLabel]) -> TabRow needs { sk.Lib } {
     let (width, height) = size
     let top: f32 = ((height - TAB_H) / 2.0).round()
     let font: sk.Font = tab_font(ui)
-    let room: f32 = std.f32.max(width - left - PLUS_W - TAB_GAP * 2.0 - STRIP_FREE, TAB_MIN_W)
+    let room: f32 = std.f32.max(width - left - PLUS_W - TAB_GAP * 2.0 - STRIP_FREE, TAB_TIGHT_W)
     let natural: Vec<f32> = []
     for label in labels { natural.push(std.f32.clamp(text_width(mut ui, font, label.name) + TAB_PAD * 2.0, TAB_MIN_W, TAB_MAX_W).ceil()) }
     let cap: f32 = widest_that_fits(natural, room - TAB_GAP * std.f32.max(labels.len().to_f32() - 1.0, 0.0))
@@ -80,7 +87,7 @@ priv fn widest_that_fits(widths: Vec<f32>, room: f32) -> f32 {
     let left: f32 = room
     for i in 0..sorted.len() {
         let share: f32 = left / (sorted.len() - i).to_f32()
-        if sorted[i] > share { return std.f32.max(share.floor(), TAB_MIN_W) }
+        if sorted[i] > share { return std.f32.max(share.floor(), TAB_TIGHT_W) }
         left -= sorted[i]
     }
     TAB_MAX_W
@@ -175,24 +182,41 @@ priv fn draw_tab(s: TabStrip, mut c: gfx.Canvas, mut ui: Ui, index: u64, r: SkRe
     let front: bool = s.front == .Some(index)
     let on_close: bool = is_at(s.hovered, close_id)
     let hot: bool = is_at(s.hovered, id) || on_close
+    let fill: gfx.Color = if front { theme.strip_tab } else { over(theme.strip_bg, theme.text.fade(0.06)) }
     if front {
         put_rrect(mut c, r.down(1.0), 7.0, gfx.Paint { blur: 2.0, ..gfx.Paint.fill(black(if theme.is_dark() { 0.30 } else { 0.12 })) })
-        put_rrect(mut c, r, 7.0, gfx.Paint.fill(theme.strip_tab))
-    } else if hot || s.menu == .Some(index) {
-        put_rrect(mut c, r, 7.0, gfx.Paint.fill(theme.text.fade(0.06)))
     }
+    if front || hot || s.menu == .Some(index) { put_rrect(mut c, r, 7.0, gfx.Paint.fill(fill)) }
     if s.labels[index].live { c.draw_circle(r.l + 14.0, r.cy(), 3.0, gfx.Paint.fill(LIVE_GREEN)) }
     let font: sk.Font = tab_font(ui)
-    let name: str = ellipsize(mut ui, font, s.labels[index].name, r.width() - TAB_PAD * 2.0 + 1.0)
-    put_centered(mut c, mut ui, font, name, r.cx(), r.cy(), if front { theme.text } else { theme.text_muted })
+    let from: f32 = r.l + if s.labels[index].live { TAB_DOT_PAD } else { TAB_TIGHT_PAD }
+    let to: f32 = r.r - TAB_TIGHT_PAD
+    let name: str = ellipsize(mut ui, font, s.labels[index].name, to - from)
+    let name_w: f32 = text_width(mut ui, font, name)
+    // In the middle of the tab, or as near to it as the dot lets it.
+    let x: f32 = std.f32.max(std.f32.min(r.cx() - name_w / 2.0, to - name_w), from)
+    put_text(mut c, mut ui, font, name, x, r.cy(), if front { theme.text } else { theme.text_muted })
     push_inside(id, r, area, mut out)
     if !hot || s.carried.is_some() { return }
     let close: SkRect = SkRect.xywh(r.r - 6.0 - 18.0, r.cy() - 9.0, 18.0, 18.0)
+    if x + name_w > close.l - 1.0 {
+        // The button lies over the end of the name.
+        let edge: f32 = close.l - 2.0
+        for i in 0..NAME_FADE_W.to_u64() {
+            put_rect(mut c, SkRect.xywh(edge - NAME_FADE_W + i.to_f32(), close.t, 1.0, close.height()), gfx.Paint.fill(fill.fade((i + 1).to_f32() / (NAME_FADE_W + 1.0))))
+        }
+        put_rect(mut c, SkRect.xywh(edge, close.t, close.r - edge, close.height()), gfx.Paint.fill(fill))
+    }
     if on_close { put_rrect(mut c, close, 5.0, gfx.Paint.fill(theme.text.fade(0.12))) }
     let cross: gfx.Paint = round_stroke(if on_close { theme.text } else { theme.text_muted }, 1.4)
     c.draw_line(close.cx() - 3.5, close.cy() - 3.5, close.cx() + 3.5, close.cy() + 3.5, cross)
     c.draw_line(close.cx() - 3.5, close.cy() + 3.5, close.cx() + 3.5, close.cy() - 3.5, cross)
     push_inside(close_id, close, area, mut out)
+}
+
+/// `c` laid over the opaque `bg`.
+priv fn over(bg: gfx.Color, c: gfx.Color) -> gfx.Color {
+    gfx.Color { r: bg.r + (c.r - bg.r) * c.a, g: bg.g + (c.g - bg.g) * c.a, b: bg.b + (c.b - bg.b) * c.a, a: bg.a }
 }
 
 /// Tabs run out into the strip at an end where there are more of them.
