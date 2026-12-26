@@ -292,7 +292,7 @@ priv fn use_env(x: Cx, id: u32, y: Cx, at: u32, e: Env) -> Env {
         hidden: if e.used { e.hidden } else { own.visibility != .Visible },
         // Text styles are looked up in one document only.
         use_node: if y.base != x.base { dom.NONE } else if e.used { e.use_node } else { id },
-        use_edge: if e.used { e.use_edge } else { parent_of(x, at) },
+        use_edge: if e.used && y.base == x.base { e.use_edge } else if at == dom.NONE { dom.NONE } else { parent_of(y, at) },
         fill_from: source_of(x, id, css.OWN_FILL, e, e.fill_from),
         stroke_from: source_of(x, id, css.OWN_STROKE, e, e.stroke_from),
         ..e
