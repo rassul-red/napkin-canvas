@@ -38,7 +38,6 @@ pub fn large_blocks_go_back() needs { Lib } {
 /// that run for days. Call it first of all, before threads and before a file is open.
 pub fn start_sparing() needs { Lib } { Lib.start_sparing() }
 /// How much memory the machine has, in bytes; 0 when the system does not say.
-/// Asks with `sysconf(_SC_PHYS_PAGES)` and `sysconf(_SC_PAGESIZE)`, not a libc's private numbers.
 pub fn memory_size() -> u64 needs { Lib } { Lib.total_memory() }
 
 /// Where words can be broken with a hyphen. macOS knows, and Chrome asks it too; on Linux Chrome hyphenates nothing

@@ -298,8 +298,8 @@ priv fn croscore_installed() -> bool needs { std.sys.Fs } {
     false
 }
 
-/// macOS and Windows have other widths for the same letters. The boxes are Chrome's on Ubuntu
-/// with Liberation, and only that font.
+/// macOS has other widths for the same letters, and keeps other sizes of a font. The boxes are
+/// Chrome's on Ubuntu with Liberation, and only that font.
 test "fields and letters are as wide as in Chrome on Linux" {
     provide { std.sys.Host, sk.Lib } {
         if !(std.os.target() is .Linux) || croscore_installed() { return }

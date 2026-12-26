@@ -74,9 +74,9 @@ test "Linux: names and missing characters get the fonts Chrome gets" {
         if std.os.target() is .MacOs { return }
         // What is installed differs; each font that is there has its part to do.
         let s = open()
-        // Windows has its own stand-ins. On Linux, generic names prefer Liberation and DejaVu Sans
-        // Mono, while Arial, Times New Roman and Courier New prefer Arimo, Tinos and Cousine ahead
-        // of Liberation. Either set may be the only one installed.
+        // Generic names prefer Liberation and DejaVu Sans Mono, while Arial, Times New Roman and
+        // Courier New prefer Arimo, Tinos and Cousine ahead of Liberation. Either set may be the
+        // only one installed.
         if std.os.target() is .Linux {
             let names = s.names()
             let sans = "Liberation Sans|Arimo|Noto Sans|DejaVu Sans|Nimbus Sans|FreeSans"

@@ -10,7 +10,6 @@
 #include <mach/vm_statistics.h>
 #include <malloc/malloc.h>
 #include <sys/mman.h>
-#include <unistd.h>
 #elif defined(__GLIBC__)
 #include <malloc.h>
 #endif
@@ -97,13 +96,12 @@ void nk_give_back(void) {
 #endif
 }
 
-// Bytes of physical memory. 0 when the system will not say. The names `_SC_PHYS_PAGES` and
-// `_SC_PAGESIZE` are the system's, so musl and the BSDs answer too, not only glibc's 85 and 30.
+// Bytes of physical memory, 0 when the system does not say. In C because the numbers behind the names differ between systems.
 uint64_t nk_total_memory_bytes(void) {
     long pages = sysconf(_SC_PHYS_PAGES);
     long size = sysconf(_SC_PAGESIZE);
     if (pages <= 0 || size <= 0) return 0;
     uint64_t p = (uint64_t)pages, s = (uint64_t)size;
-    if (s != 0 && p > UINT64_MAX / s) return 0;
+    if (p > UINT64_MAX / s) return 0;
     return p * s;
 }
