@@ -134,21 +134,22 @@ priv fn image(mut c: gfx.Canvas, x: Cx, id: u32, alpha: f32, e: Env, mut f: txt.
 /// Draws the picture behind a URL into a rect as `preserveAspectRatio` of `id` says.
 priv fn draw_link(mut c: gfx.Canvas, x: Cx, id: u32, link: str, r: layout.Rect, alpha: f32, e: Env, mut f: txt.Fonts) needs { sk.Lib } {
     let how = aspect(word(x, id, "preserveAspectRatio"))
+    let fits = tag_of(x, id) == "feImage"
     let upright = style_of(x, id).upright
     let dark = style_of(x, id).dark
     let sharp = style_of(x, id).rendering is .Pixelated | .CrispEdges
-    if x.a.shown(link, upright, dark) is .Some(a) { return draw_asset(mut c, x, a, how, sharp, r, alpha, e, mut f) }
-    if x.a.shown(absolute(x.base, link), upright, dark) is .Some(a) { return draw_asset(mut c, x, a, how, sharp, r, alpha, e, mut f) }
+    if x.a.shown(link, upright, dark) is .Some(a) { return draw_asset(mut c, x, a, how, fits, sharp, r, alpha, e, mut f) }
+    if x.a.shown(absolute(x.base, link), upright, dark) is .Some(a) { return draw_asset(mut c, x, a, how, fits, sharp, r, alpha, e, mut f) }
     let .Some(d) = data_url(link) else { return }
     if d.mime == "image/svg+xml" {
         let .Some(doc) = open(d.bytes, link, dark) else { return }
-        svg_picture(mut c, x, doc, doc_size(doc), how, r, alpha, e, mut f)
+        svg_picture(mut c, x, doc, doc_size(doc), how, fits, r, alpha, e, mut f)
     }
 }
 
-priv fn draw_asset(mut c: gfx.Canvas, x: Cx, a: Asset, how: Aspect, sharp: bool, r: layout.Rect, alpha: f32, e: Env, mut f: txt.Fonts) needs { sk.Lib } {
+priv fn draw_asset(mut c: gfx.Canvas, x: Cx, a: Asset, how: Aspect, fits: bool, sharp: bool, r: layout.Rect, alpha: f32, e: Env, mut f: txt.Fonts) needs { sk.Lib } {
     if a.svg is .Some(doc) {
-        svg_picture(mut c, x, doc, Size { w: a.w, h: a.h, ratio: a.ratio }, how, r, alpha, e, mut f)
+        svg_picture(mut c, x, doc, Size { w: a.w, h: a.h, ratio: a.ratio }, how, fits, r, alpha, e, mut f)
     } else if !a.image.is_none() {
         raster(mut c, a.image, how, sharp, r, alpha)
     }
@@ -169,12 +170,16 @@ priv fn raster(mut c: gfx.Canvas, img: gfx.Image, how: Aspect, sharp: bool, r: l
     c.draw_image(img, edges(src), edges(dst), if sharp { gfx.NEAREST } else if k < 1.0 { gfx.MIPMAP } else { gfx.LINEAR }, gfx.Paint.alpha(alpha))
 }
 
-priv fn svg_picture(mut c: gfx.Canvas, x: Cx, d: SvgDoc, size: Size, how: Aspect, r: layout.Rect, alpha: f32, e: Env, mut f: txt.Fonts) needs { sk.Lib } {
+/// `fits`: a file without a size is fitted by its ratio. Otherwise it has the whole rect, and its own `preserveAspectRatio` counts.
+priv fn svg_picture(mut c: gfx.Canvas, x: Cx, d: SvgDoc, size: Size, how: Aspect, fits: bool, r: layout.Rect, alpha: f32, e: Env, mut f: txt.Fonts) needs { sk.Lib } {
     let dst = r
     let ratio = if size.ratio > 0.0 { size.ratio } else { NAN }
     let w = if size.w.is_nan() { size.h * ratio } else { size.w }
     let h = if size.h.is_nan() { size.w / ratio } else { size.h }
-    // Without any size it has the whole rect, and its own `preserveAspectRatio` counts.
+    if fits && w.is_nan() && !ratio.is_nan() {
+        w = ratio * 100.0
+        h = 100.0
+    }
     if w > 0.0 && h > 0.0 {
         let m = fit(ViewBox { x: 0.0, y: 0.0, w, h }, how, r.x, r.y, r.w, r.h)
         dst = layout.Rect { x: m[4], y: m[5], w: w * m[0], h: h * m[3] }

@@ -123,11 +123,20 @@ priv fn stroke_geo(mut c: gfx.Canvas, x: Cx, id: u32, g: Geo, st: css.SvgStyle, 
     let .Some(s) = stroke_of(x, id, st, e, long) else { return }
     let thin: Option<Stroke> = if st.non_scaling_stroke { narrowed(s, e.m) } else { .None }
     if thin is .Some(t) { s = t.clone() }
+    let faint = alpha
+    if aa == 0 && !x.target.pdf {
+        // Without smoothing a line below one px would lose pieces. Chrome draws one px, paler.
+        let k = scale_of(e.m) * x.target.scale
+        if s.width * k < 1.0 && k > 0.0 {
+            faint *= s.width * k
+            s.width = 1.0 / k
+        }
+    }
     // Only a rounded rect starts its dashes elsewhere in Skia.
     let shape = if s.dashed && !(g is .Rect(_)) { Geo.Path(geo_path(g)) } else { g.clone() }
     let fixed = st.non_scaling_stroke && thin.is_none() && invertible(e.m) && !is_identity(e.m)
     let out = if fixed { e.m } else { PLAIN }
-    let b = brush(x, st.stroke, st.stroke_opacity * alpha, box_for(st.stroke, g), out, e, mut f)
+    let b = brush(x, st.stroke, st.stroke_opacity * faint, box_for(st.stroke, g), out, e, mut f)
     if b is .None { return }
     let n = c.save()
     if fixed {
