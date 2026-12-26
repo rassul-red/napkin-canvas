@@ -492,6 +492,16 @@ priv fn set_waker(mut s: HubState, id: u64, move waker: std.sys.Waker) -> Option
     std.mem.replace(mut s.listeners[at].waker, .Some(move waker))
 }
 
+/// The next event, however long it takes. Like every wait without a limit it costs nothing meanwhile.
+pub fn Subscription.wait(s: Subscription) -> Heard {
+    let now = s.next(0)
+    if !(now is .Quiet) { return now }
+    match (try s.events.recv()) {
+        .Ok(event) => .Event(event)
+        .Err(_) => .Quiet
+    }
+}
+
 /// The next event, waiting up to `timeout_ms` (0 only looks, for a thread that must not block).
 pub fn Subscription.next(s: Subscription, timeout_ms: u64) -> Heard {
     if s.events.try_recv() is .Ok(event) { return .Event(event) }

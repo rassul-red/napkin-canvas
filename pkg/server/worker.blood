@@ -207,9 +207,16 @@ pub fn DocWorkers.share(w: DocWorkers) -> DocWorkers {
 /// Jobs waiting for `worker`.
 fn DocWorkers.queued(w: DocWorkers, worker: u64) -> u64 { std.sync.Shared.with(w.crew, { c => c.queues[worker].len() }) }
 
-/// The next job of `worker`, waiting up to `ns` for it.
+/// The next job of `worker`, waiting up to `ns` for it, or as long as it takes at `std.u64.MAX`:
+/// then nothing looks at a clock meanwhile.
 fn DocWorkers.next_job(w: DocWorkers, worker: u64, ns: u64) -> Result<Job, std.sync.RecvTimeoutError> {
-    std.sync.Shared.with(w.crew, { c => c.queues[worker].recv_timeout(ns) })
+    std.sync.Shared.with(w.crew, { c =>
+        if ns < std.u64.MAX { return c.queues[worker].recv_timeout(ns) }
+        match move (try c.queues[worker].recv()) {
+            .Ok(job) => .Ok(move job)
+            .Err(_) => .Err(.Closed)
+        }
+    })
 }
 
 /// Queues `job` for `worker`; false when it has stopped.

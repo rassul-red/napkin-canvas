@@ -1,9 +1,6 @@
 /// What an open board shares with the tasks that work for it, and those tasks.
 namespace app
 
-/// How long to wait for an event before waiting again.
-priv const HOUR_MS: u64 = 3_600_000
-
 /// Counted handles, one set for the board view and one for its task.
 pub struct Links {
     pub saver: std.sync.Shared<Saver>
@@ -27,6 +24,15 @@ pub fn Links.release(move l: Links) needs { mac.Metal, sk.Lib } {
     std.sync.Shared.release_with(move saver, { move s => s.release() })
     std.sync.Shared.release_with(move pool, { move p => p.release() })
     std.sync.Shared.release_with(move heard, { move c => std.sync.Channel.release(move c) })
+}
+
+/// What comes next from `queue`, however long that takes. A wait with a limit, even a far one, is
+/// ended every second on a Mac to look at the clock, and there is one in each open board.
+fn next_of<T: std.Portable>(queue: std.sync.Channel<T>) -> Result<T, std.sync.RecvTimeoutError> {
+    match move (try queue.recv()) {
+        .Ok(item) => .Ok(move item)
+        .Err(_) => .Err(.Closed)
+    }
 }
 
 priv fn save_edits(l: Links, state: server.AppState, project: str, workspace: str, home: str)
@@ -54,7 +60,7 @@ priv fn hear_events(l: Links, state: server.AppState, project: str, events: serv
 {
     loop {
         let news: Vec<server.SequencedEvent> = []
-        match events.next(HOUR_MS) {
+        match events.wait() {
             .Event(e) => news.push(e.clone())
             .Lagged => {
                 let hub = state.collab.hub(project)
