@@ -236,16 +236,7 @@ pub fn draw_canvas_scene(mut c: gfx.Canvas, state: SceneState, mut ui: Ui) -> Ve
     c.save()
     c.translate(cam.x.to_f32(), cam.y.to_f32())
     c.scale(z, z)
-    let f: SceneFrame = SceneFrame {
-        s: state,
-        theme: state.theme,
-        cam,
-        z,
-        px: 1.0 / z,
-        view_rect: visible_world_rect(cam, state.viewport),
-        dark: state.theme.is_dark(),
-        device: c.matrix(),
-    }
+    let f: SceneFrame = SceneFrame.of(state, c.matrix())
     draw_world(f, mut c, mut ui)
     draw_world_overlays(mut c, state, mut ui)
     c.restore()
@@ -311,6 +302,12 @@ priv struct SceneFrame {
     device: gfx.Matrix
 }
 
+fn SceneFrame.of(s: SceneState, device: gfx.Matrix) -> SceneFrame from { s } {
+    let cam: model.Camera = s.effective_camera()
+    let z: f32 = cam.z.to_f32()
+    SceneFrame { s, theme: s.theme, cam, z, px: 1.0 / z, view_rect: visible_world_rect(cam, s.viewport), dark: s.theme.is_dark(), device }
+}
+
 priv fn draw_world(f: SceneFrame, mut c: gfx.Canvas, mut ui: Ui) needs { sk.Lib } {
     let cards: [model.Card] = f.s.board.cards
     let visible: Vec<u64> = []
@@ -337,9 +334,7 @@ priv fn draw_world(f: SceneFrame, mut c: gfx.Canvas, mut ui: Ui) needs { sk.Lib 
         }
         c.restore()
     }
-    for i in visible {
-        if cards[i].kind is .Image { draw_image_card(f, mut c, mut ui, cards[i]) }
-    }
+    draw_image_cards(f, mut c, mut ui, visible)
     for i in visible {
         if cards[i].kind.is_tagged() { draw_note(f, mut c, mut ui, cards[i]) }
     }
@@ -666,57 +661,135 @@ priv fn draw_artboard_header(f: SceneFrame, mut c: gfx.Canvas, mut ui: Ui, card:
 
 // ---- image cards
 
-priv fn draw_image_card(f: SceneFrame, mut c: gfx.Canvas, mut ui: Ui, card: model.Card) needs { sk.Lib } {
-    let theme: Theme = f.theme
-    let r: SkRect = SkRect.of(card.rect())
-    if r.is_empty() { return }
-    let radius: f32 = fit_radius(r, 8.0)
-    if card.w.to_f32() * f.z > 20.0 { soft_shadow(f, mut c, mut ui, r, radius, 10.0, 3.0, 0.09) }
-    put_rrect(mut c, r, radius, gfx.Paint.fill(theme.surface))
-    c.save()
-    clip_round(mut c, r, radius)
-    if f.s.card_images.get_view(card.id) is .Some(picture) {
-        let whole: f32 = std.f32.max(r.width(), r.height() * picture.full.width().to_f32() / std.f32.max(picture.full.height().to_f32(), 1.0))
-        let img: sk.Image = picture.at(whole * std.f32.abs(f.device.sx))
-        let iw: f32 = img.width().to_f32()
-        let ih: f32 = img.height().to_f32()
-        if iw > 0.0 && ih > 0.0 {
-            // Cover-fit: crop the image to the card's aspect ratio.
-            let card_aspect: f32 = r.width() / std.f32.max(r.height(), 0.001)
-            let from: gfx.Rect = if iw / ih > card_aspect {
-                let sw: f32 = ih * card_aspect
-                gfx.Rect.xywh((iw - sw) / 2.0, 0.0, sw, ih)
-            } else {
-                let sh: f32 = iw / card_aspect
-                gfx.Rect.xywh(0.0, (ih - sh) / 2.0, iw, sh)
-            }
-            c.draw_image(ui.images.image(img), from, r.gfx(), gfx.MIPMAP, gfx.Paint { aa: 0, ..gfx.Paint.fill(gfx.BLACK) })
-        }
-    } else {
-        draw_image_placeholder(f, mut c, r)
-    }
-    c.restore()
-    put_rrect(mut c, r, radius, gfx.Paint.stroke(theme.border.fade(0.8), f.px))
+/// An image card in view, and what of it is large enough to be seen.
+@derive(Copy)
+priv struct ImageSpot {
+    /// In the board's cards.
+    at: u64
+    r: SkRect
+    radius: f32
+    shadow: bool
+    code: bool
+    caption: bool
+    /// Cards of one layer do not touch each other, and lie on those of the layers before.
+    layer: u32 = 0
+}
 
-    if card.code is .Some(code) && !code.is_empty() && legible(f, 11.0, 5.0) {
-        let mono: sk.Font = mono_font(ui, 11.0)
-        let w: f32 = text_width(mut ui, mono, code) + 12.0
-        let pill: SkRect = SkRect.xywh(r.l + 8.0, r.t + 8.0, w, 18.0)
-        draw_pill(mut c, pill, black(0.55), .None)
-        put_text(mut c, mut ui, mono, code, pill.l + 6.0, pill.cy(), PURE_WHITE)
+/// One call to the graphics card draws all that comes in a row and reads the same image, so every card gets
+/// its shadow first, then every card its face, and so on. A card that lies on another one waits until that is
+/// finished, or the border and caption of the lower one would show on it.
+priv fn draw_image_cards(f: SceneFrame, mut c: gfx.Canvas, mut ui: Ui, visible: [u64]) needs { sk.Lib } {
+    let cards: [model.Card] = f.s.board.cards
+    let moving: bool = f.s.fast_camera
+    let codes: bool = legible(f, 11.0, 6.5)
+    let captions: bool = legible(f, 13.0, 7.5)
+    let spots: Vec<ImageSpot> = []
+    for i in visible {
+        if !(cards[i].kind is .Image) { continue }
+        let r: SkRect = SkRect.of(cards[i].rect())
+        if r.is_empty() { continue }
+        let screen_w: f32 = r.width() * f.z
+        let labels: bool = !moving || screen_w >= 80.0
+        spots.push(ImageSpot {
+            at: i,
+            r,
+            radius: fit_radius(r, 8.0),
+            shadow: screen_w >= (if moving { 64.0f32 } else { 36.0f32 }),
+            code: codes && labels && cards[i].code is .Some(code) && !code.is_empty(),
+            caption: captions && labels,
+        })
     }
-    if legible(f, 13.0, 5.0) {
-        let font: sk.Font = ui_font(ui, 13.0, .Medium)
-        let caption: str = ellipsize(mut ui, font, artboard_title(card), r.width())
-        draw_text(mut c, mut ui, font, caption, r.l, r.b + 18.0, gfx.Paint.fill(theme.text_muted))
+    stack_up(mut spots, f.px)
+    let from: u64 = 0
+    while from < spots.len() {
+        let to: u64 = from
+        while to < spots.len() && spots[to].layer == spots[from].layer { to += 1 }
+        draw_image_layer(f, mut c, mut ui, spots[from..to])
+        from = to
     }
 }
 
+/// Finds the layers and sorts by them. Without cards that touch, all stay in the first.
+priv fn stack_up(mut spots: Vec<ImageSpot>, px: f32) {
+    let boxes: Vec<SkRect> = Vec.with_capacity(spots.len())
+    let by_left: Vec<u64> = Vec.with_capacity(spots.len())
+    for i in 0..spots.len() {
+        // Cards side by side share the pixels of their edge.
+        let r: SkRect = spots[i].r.inset(px / 2.0, px / 2.0)
+        boxes.push(SkRect { b: r.b + (if spots[i].caption { 24.0 } else { 0.0 }), ..r })
+        by_left.push(i)
+    }
+    by_left.sort_by { a, b => if boxes[a].l < boxes[b].l { .Less } else if boxes[a].l > boxes[b].l { .Greater } else { a.cmp(b) } }
+    let touching: Vec<bool> = Vec.filled(spots.len(), false)
+    for k in 0..by_left.len() {
+        let i: u64 = by_left[k]
+        for n in k + 1..by_left.len() {
+            let j: u64 = by_left[n]
+            if boxes[j].l >= boxes[i].r { break }
+            if overlap(boxes[i], boxes[j]) {
+                touching[i] = true
+                touching[j] = true
+            }
+        }
+    }
+    let piled: Vec<u64> = []
+    for i in 0..spots.len() {
+        if !touching[i] { continue }
+        for j in piled {
+            if overlap(boxes[i], boxes[j]) { spots[i].layer = std.num.max(spots[i].layer, spots[j].layer + 1) }
+        }
+        piled.push(i)
+    }
+    if piled.is_empty() { return }
+    spots.sort_by { a, b => if a.layer != b.layer { a.layer.cmp(b.layer) } else { a.at.cmp(b.at) } }
+}
+
+priv fn overlap(a: SkRect, b: SkRect) -> bool { a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b }
+
+priv fn draw_image_layer(f: SceneFrame, mut c: gfx.Canvas, mut ui: Ui, spots: [ImageSpot]) needs { sk.Lib } {
+    let cards: [model.Card] = f.s.board.cards
+    for s in spots {
+        if s.shadow { soft_shadow(f, mut c, mut ui, s.r, s.radius, 10.0, 3.0, 0.09) }
+    }
+    for s in spots { draw_image_face(f, mut c, mut ui, cards[s.at].id, s.r, s.radius) }
+    let border: gfx.Paint = gfx.Paint.stroke(f.theme.border.fade(0.8), f.px)
+    for s in spots { put_rrect(mut c, s.r, s.radius, border) }
+
+    // Pills before all text: a change between shapes and letters is another call as well.
+    let mono: sk.Font = mono_font(ui, 11.0)
+    for s in spots {
+        if s.code && cards[s.at].code is .Some(code) {
+            let w: f32 = text_width(mut ui, mono, code) + 12.0
+            draw_pill(mut c, SkRect.xywh(s.r.l + 8.0, s.r.t + 8.0, w, 18.0), black(0.55), .None)
+        }
+    }
+    let font: sk.Font = ui_font(ui, 13.0, .Medium)
+    for s in spots {
+        if s.code && cards[s.at].code is .Some(code) { put_text(mut c, mut ui, mono, code, s.r.l + 14.0, s.r.t + 17.0, PURE_WHITE) }
+        if s.caption {
+            let caption: str = ellipsize(mut ui, font, artboard_title(cards[s.at]), s.r.width())
+            draw_text(mut c, mut ui, font, caption, s.r.l, s.r.b + 18.0, gfx.Paint.fill(f.theme.text_muted))
+        }
+    }
+}
+
+/// The image as the rounded rectangle itself, textured, for the reason `draw_artboard_content` has.
+priv fn draw_image_face(f: SceneFrame, mut c: gfx.Canvas, mut ui: Ui, id: str, r: SkRect, radius: f32) needs { sk.Lib } {
+    put_rrect(mut c, r, radius, gfx.Paint.fill(f.theme.surface))
+    let .Some(picture) = f.s.card_images.get_view(id) else {
+        draw_image_placeholder(f, mut c, r, radius)
+        return
+    }
+    let whole: f32 = std.f32.max(r.width(), r.height() * picture.full.width().to_f32() / std.f32.max(picture.full.height().to_f32(), 1.0))
+    let image: gfx.Image = ui.images.image(picture.at(whole * std.f32.abs(f.device.sx)))
+    if image.w > 0 && image.h > 0 { put_rrect(mut c, r, radius, cover_paint(image, .None, r, gfx.MIPMAP)) }
+}
+
 /// A tiny mountain and sun in the middle.
-priv fn draw_image_placeholder(f: SceneFrame, mut c: gfx.Canvas, r: SkRect) needs { sk.Lib } {
+priv fn draw_image_placeholder(f: SceneFrame, mut c: gfx.Canvas, r: SkRect, radius: f32) needs { sk.Lib } {
     let muted: gfx.Color = f.theme.text_muted
-    put_rect(mut c, r, gfx.Paint.fill(muted.fade(0.08)))
-    let s: f32 = std.f32.max(std.f32.min(r.width(), r.height()) * 0.25, 1.0)
+    put_rrect(mut c, r, radius, gfx.Paint.fill(muted.fade(0.08)))
+    let s: f32 = std.f32.min(r.width(), r.height()) * 0.25
     let cx: f32 = r.cx()
     let cy: f32 = r.cy()
     let hills: gfx.Path = poly(
