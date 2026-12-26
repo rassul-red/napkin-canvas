@@ -5,8 +5,8 @@
 namespace server
 
 /// Every `POST /api/{op}` operation.
-pub const OPERATIONS: [str; 37] = [
-    "board.get", "card.add", "card.update", "card.delete", "connect", "disconnect", "board.restore", "show", "draw",
+pub const OPERATIONS: [str; 39] = [
+    "boards.list", "board.use", "board.get", "card.add", "card.update", "card.delete", "connect", "disconnect", "board.restore", "show", "draw",
     "artboard.list", "artboard.open", "artboard.create", "artboard.duplicate", "artboard.inspect", "artboard.tree",
     "artboard.patch", "artboard.shot", "export.pdf", "fonts.list", "font.install", "selection.get", "selection.set",
     "agents.list", "agent.join", "agent.cursor", "agent.claim", "agent.release", "agent.broadcast", "mentions",
@@ -37,6 +37,8 @@ priv struct Ctx {
 pub struct Caller {
     pub project: Option<str> = .None
     pub agent: Option<str> = .None
+    /// The board, by id, name or folder; the one in front without it.
+    pub board: Option<str> = .None
     /// An agent was named in a way that cannot be read.
     unreadable_agent: bool = false
 }

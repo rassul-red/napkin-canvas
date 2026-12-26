@@ -48,6 +48,9 @@ enum Play {
     Token
     Origins
     Client
+    TwoBoards
+    ClosedBoard
+    BackBoard
 }
 
 fn Play.act(p: Play, h: Harness, s: CanvasServer) needs { PlayServices } fails { Trouble } {
@@ -78,11 +81,14 @@ fn Play.act(p: Play, h: Harness, s: CanvasServer) needs { PlayServices } fails {
         .Token => play_token(h)?
         .Origins => play_origins(h)?
         .Client => play_client(h, s)?
+        .TwoBoards => play_two_boards(h, s)?
+        .ClosedBoard => play_closed_board(h, s)?
+        .BackBoard => play_back_board(h, s)?
     }
 }
 
 /// What a scenario may use. It runs beside the server, in a fork.
-bundle PlayServices = { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks }
+bundle PlayServices = { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks }
 
 /// A running server and the folders it works on.
 struct Harness {

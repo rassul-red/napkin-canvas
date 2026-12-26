@@ -38,9 +38,13 @@ priv fn socket_addresses(host: str, port: u16) -> Vec<(str, std.sys.SocketAddr)>
 
 /// Binds `config.host:config.port`. Refuses a non-loopback host without a token unless
 /// `allow_insecure_no_auth` is set.
-pub fn Server.bind(config: Config) -> Server needs { std.sys.Net } fails { BindError } {
+pub fn Server.bind(config: Config) -> Server needs { std.sys.Net } fails { BindError } { Server.bind_stopped_by(config, Stop.new())? }
+
+/// [[web.Server.bind]] for a server that ends with whatever else `stop` ends.
+pub fn Server.bind_stopped_by(config: Config, move stop: Stop) -> Server needs { std.sys.Net } fails { BindError } {
     let settled: Config = config.normalized()
     if !is_loopback_host(settled.host) && settled.token.is_none() && !settled.allow_insecure_no_auth {
+        stop.release()
         fail BindError.Insecure { host: settled.host.clone() }
     }
     let slot: std.sync.Channel<std.os.Fd> = std.sync.Channel.new(1)
@@ -53,12 +57,13 @@ pub fn Server.bind(config: Config) -> Server needs { std.sys.Net } fails { BindE
                     .Ok(_) => {},
                     .Err(unsent) => close_unsent(move unsent),
                 }
-                return Server { listener: slot, config: settled, ip: ip.clone(), port, stop: Stop.new() }
+                return Server { listener: slot, config: settled, ip: ip.clone(), port, stop: move stop }
             },
             .Err(e) => why = BindError.Listen { host: settled.host.clone(), port: settled.port, source: e },
         }
     }
     std.sync.Channel.close_drain(move slot) { move fd => std.sys.Net.close_quiet(move fd) }
+    stop.release()
     fail why
 }
 

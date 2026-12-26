@@ -194,7 +194,7 @@ test "allowed origins get CORS fields, preflights get the allow lists" {
         "access-control-allow-origin: http://app.example",
         "access-control-allow-credentials: true",
         "vary: Origin",
-        "access-control-allow-headers: Content-Type, Authorization, X-Canvas-Token, X-Canvas-Agent",
+        "access-control-allow-headers: Content-Type, Authorization, X-Canvas-Token, X-Canvas-Agent, X-Canvas-Board",
         "access-control-allow-methods: GET, POST, OPTIONS",
     ]
     // A same-origin request needs none.
