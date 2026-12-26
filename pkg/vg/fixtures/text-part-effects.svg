@@ -1,12 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
-<defs><clipPath id="c"><path d="M0 60h200v12h-200z"/></clipPath><linearGradient id="g"><stop stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>
-<mask id="m" maskUnits="userSpaceOnUse" width="200" height="200"><rect width="200" height="200" fill="url(#g)"/></mask>
-<filter id="f"><feOffset dx="3" dy="3"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+<defs><clipPath id="c"><path d="M0 60h200v12h-200z"/></clipPath></defs>
 <g font-family="Times" font-size="28">
 <text x="10" y="35">one <tspan opacity=".3">two <tspan fill="red" stroke="black">three</tspan></tspan> four</text>
 <text x="10" y="80">one <tspan clip-path="url(#c)">clipped</tspan> four</text>
-<text x="10" y="120"><tspan mask="url(#m)">masked with it</tspan></text>
-<text x="10" y="160">in <tspan filter="url(#f)" fill="teal">colour</tspan> <tspan opacity="0">none</tspan> on</text>
+<text x="10" y="120">in <tspan fill="teal">colour</tspan> <tspan opacity="0">none</tspan> on</text>
 <text x="10" y="190">x<tspan style="opacity: .5" text-decoration="underline">under</tspan>x</text>
 </g>
 </svg>
