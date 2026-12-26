@@ -255,9 +255,14 @@ priv fn begin(state: u64, move first: Option<Ready>) needs { AppServices } {
     std.hot.box_put<Screens>(state, move s)
 }
 
-/// Ends the boards, the server and the tasks that wait for either.
 priv fn end(state: u64) needs { AppServices } {
     let s = std.hot.box_take<Screens>(state)
+    s.end_boards()
+    std.hot.box_put<Screens>(state, move s)
+}
+
+/// Ends the boards, the server and the tasks that wait for either.
+fn Screens.end_boards(mut s: Screens) needs { AppServices } {
     s.finish()
     if s.server.len_linear() > 0 {
         let stopper = std.sync.Shared.with(s.server[0], { b => b.stopper() })
@@ -266,7 +271,6 @@ priv fn end(state: u64) needs { AppServices } {
     }
     s.to_serve.close()
     s.to_tend.close()
-    std.hot.box_put<Screens>(state, move s)
 }
 
 fn Screens.free(move s: Screens) needs { gpu.Metal, sk.Lib, std.sys.Fs, std.sys.Net } {

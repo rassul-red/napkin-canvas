@@ -96,9 +96,8 @@ fn Screens.open_board(mut s: Screens, record: model.BoardRecord, at: Option<u64>
         s.take_out(new)
         return s.tell("Cannot open ${record.name()}: $why")
     }
-    let list = model.BoardList.for_user()
     // The board works the same without being on the list.
-    if list is .Some(l) && (try l.note_opened(record.folder, record.data_dir, record.project)) is .Err(why) { warn("the board is not on the list: ${io_text(why)}") }
+    if s.home.list is .Some(l) && (try l.note_opened(record.folder, record.data_dir, record.project)) is .Err(why) { warn("the board is not on the list: ${io_text(why)}") }
     let place = std.num.min(at ?? (if new == 0 { 0 } else { s.front + 1 }), new)
     s.move_tab(new, place)
     s.go(place)

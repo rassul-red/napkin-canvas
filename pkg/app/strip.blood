@@ -182,7 +182,22 @@ pub fn Strip.paint(mut s: Strip, mut c: gfx.Canvas, mut ui: render.Ui, theme: re
     let (w, h) = window_size()
     let height = strip_height()
     let buttons = mac.title_bar().buttons_end
-    let left = if buttons > 0.0 { buttons + AFTER_BUTTONS } else { AT_EDGE }
+    s.paint_in(mut c, mut ui, theme, (w, h), if buttons > 0.0 { buttons + AFTER_BUTTONS } else { AT_EDGE })
+
+    let ours: Vec<(f64, f64, f64, f64)> = []
+    if s.menu.is_some() || s.covered { ours.push((0.0, 0.0, w, height)) } else {
+        for t in s.targets { if index_after(t.id, render.TAB_PREFIX).is_some() || t.id == render.TAB_NEW { ours.push((t.rect.x, 0.0, t.rect.w, height)) } }
+    }
+    if s.told != .Some(ours.clone()) {
+        mac.set_title_bar(height, ours)
+        s.told = .Some(ours)
+    }
+}
+
+/// Draws the row into a window of the size `window`, with its first tab at `left`.
+fn Strip.paint_in(mut s: Strip, mut c: gfx.Canvas, mut ui: render.Ui, theme: render.ThemeMode, window: (f64, f64), left: f64) needs { mac.Sys, sk.Lib } {
+    let (w, h) = window
+    let height = strip_height()
     s.row = render.TabRow.new(mut ui, (w.to_f32(), height.to_f32()), left.to_f32(), s.labels)
     s.scroll = std.f64.clamp(s.scroll, 0.0, s.row.max_scroll)
     if std.mem.replace(mut s.follow, false) && s.front is .Some(i) && s.carry.is_none() { s.scroll = s.row.scroll_to_show(i, s.scroll) }
@@ -194,13 +209,4 @@ pub fn Strip.paint(mut s: Strip, mut c: gfx.Canvas, mut ui: render.Ui, theme: re
     }, mut ui)
     // What is under the pointer may have changed with the frame.
     if s.hovered() != hovered { mac.request_redraw() }
-
-    let ours: Vec<(f64, f64, f64, f64)> = []
-    if s.menu.is_some() || s.covered { ours.push((0.0, 0.0, w, height)) } else {
-        for t in s.targets { if index_after(t.id, render.TAB_PREFIX).is_some() || t.id == render.TAB_NEW { ours.push((t.rect.x, 0.0, t.rect.w, height)) } }
-    }
-    if s.told != .Some(ours.clone()) {
-        mac.set_title_bar(height, ours)
-        s.told = .Some(ours)
-    }
 }
