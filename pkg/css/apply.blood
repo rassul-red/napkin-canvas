@@ -584,6 +584,10 @@ priv fn set_prop(mut e: Eng, mut s: Style, mut x: Aux, p: u16, v: V) {
             s.moves = bits & 4 != 0
             s.holds_backdrop = bits & 8 != 0
             s.lands = bits & 16 != 0
+            s.holds_spans = bits & 32 != 0
+            s.holds_abs = bits & 64 != 0
+            s.ordered = bits & 128 != 0
+            s.stacks = bits & 256 != 0
         }
         P_CONTAIN => { s.contain = plain(v).to_u8() }
         P_CONTENT_VISIBILITY => { x.shown = w }

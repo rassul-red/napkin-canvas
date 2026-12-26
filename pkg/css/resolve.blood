@@ -971,8 +971,14 @@ priv fn shape_of(mut e: Eng, v: V, tx: TextStyle) -> Shape {
             if f == .Circle {
                 return .Circle { radius: opt_len(mut e, a, tx), extent, at }
             }
-            let radii: Option<Pair> = if a is .Nil { .None } else { .Some(pair_of(mut e, a, b, tx)) }
-            .Ellipse { radii, extent, at }
+            let radii: Option<Pair> = .None
+            if !(a is .Nil) {
+                let nil = Pair { x: .Auto, y: .Auto }
+                if !(a is .Kw(_)) { nil.x = len(mut e, a, tx) }
+                if !(b is .Kw(_)) { nil.y = len(mut e, b, tx) }
+                radii = .Some(nil)
+            }
+            .Ellipse { radii, extent, down: extent_of(kw_of(item(e.d, v, 5))), at }
         }
         .Polygon => {
             let points: Vec<Pair> = []

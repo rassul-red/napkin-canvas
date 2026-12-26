@@ -49,6 +49,23 @@ at the first try and the last one after a repair, so that all 60 are right now, 
   padding in percent, or images with `height: 100%`.
 - A positioned box without `left` or `top` right after a float, and the start of an inline box right at the end of a line, can be one line off.
 - Lines drawn in the gaps of a grid (`column-rule`, `row-rule`) can end elsewhere when the grid itself is broken over columns.
+- Lines beside an `<img>` with `shape-outside` can be off when the image has a border or padding of its own, and by a pixel or two when it is enlarged.
+- `position-area`, `anchor()` and `position-try` work. Anchors broken over columns and some of `position-visibility` come out differently.
+- Ruby: with `ruby-overhang: spaces` an annotation reaches only over ordinary and ideographic spaces, not over tabs, other spaces and
+  the empty half of brackets. A block inside `<rt>` or `<rb>` goes on a line of its own.
+- A container query inside `zoom` can come out differently.
+
+**CSS that is not known, or means something else here**
+
+We asked both about 17,315 pairs of a property and a value that Chrome takes. 57 of them are not known here, all of them rare:
+
+- `-webkit-mask-box-image` and what belongs to it (`mask` works), `-webkit-transform: perspective(1000)` and `-webkit-perspective: 1000` without a unit,
+  `justify-items: left legacy`, `text-decoration-line: spelling-error` and `grammar-error`, `text-underline-position: right from-font`,
+  `font-variant: emoji`.
+- These are taken and look different: `random()` (other numbers), lengths made of `NaN`, `font: menu` and the other fonts of the system (another size),
+  `grid-row: -10` where the grid has fewer lines, rows of `minmax(auto, 4%)`, `columns: 2 / 2.5em`, `text-emphasis-style: filled` or `open` without a shape,
+  letters or words pulled together by more than their width, the colour `SelectedItem`, and the check mark on some colours of `accent-color`.
+- Ahead of Chrome 159, by the standard: lists in `:lang(de, fr)` and corner words in `ellipse()`.
 
 **PDF**
 
