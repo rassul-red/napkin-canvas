@@ -14,9 +14,22 @@ priv struct Rasters {
     album: Album = Album {}
     /// See [[render.note_work]].
     work: u64 = 0
+    /// A test's cap on the next canvas. 0 keeps the real limit.
+    cap: i64 = 0
+    /// How many canvases [[shot.end_canvas]] has taken.
+    ended: u64 = 0
 }
-/// Frees a canvas.
-pub fn end_canvas(move c: ras.Canvas) needs { sk.Lib } { c.last_words({ mut px => sk.empty_words(mut px) }) }
+/// Frees a canvas. Giving up has to come through here too, or the pixels are left behind.
+pub fn end_canvas(move c: ras.Canvas) needs { sk.Lib } {
+    c.last_words({ mut px => sk.empty_words(mut px) })
+    with_rasters({ mut r => r.ended += 1 })
+}
+/// Caps the work of later canvases. `0` puts the real limit back.
+pub fn limit_work(most: i64) needs { sk.Lib } { with_rasters({ mut r => r.cap = most }) }
+/// How many canvases [[shot.end_canvas]] has freed.
+pub fn canvases_ended() -> u64 needs { sk.Lib } {
+    if sk.shared(RASTERS, 0) == 0 { 0 } else { with_rasters({ mut r => r.ended }) }
+}
 /// Whoever finds it in use tries again: it takes a moment.
 priv fn with_rasters<R: ?Discard>(f: |mut Rasters| -> R from { f }) -> R needs { sk.Lib } {
     let raw = sk.shared(RASTERS, 0)
@@ -25,8 +38,13 @@ priv fn with_rasters<R: ?Discard>(f: |mut Rasters| -> R from { f }) -> R needs {
 }
 priv fn take_raster() -> OwnRaster needs { sk.Lib } {
     let got: Option<OwnRaster> = .None
-    with_rasters({ mut r => for o in mut r.free { if got is .None { std.mem.swap(mut got, mut o) } } })
-    got ?? OwnRaster.new()
+    let cap = with_rasters({ mut r =>
+        for o in mut r.free { if got is .None { std.mem.swap(mut got, mut o) } }
+        r.cap
+    })
+    let o = got ?? OwnRaster.new()
+    o.cap = cap
+    o
 }
 priv fn give_raster(move o: OwnRaster) needs { sk.Lib } {
     let back: Option<OwnRaster> = .Some(move o)
@@ -83,7 +101,10 @@ pub fn window_pixels(p: gfx.Picture, known: sk.Handles, w: i32, h: i32) -> Vec<u
     let o = take_raster()
     let c = o.draw(p, known, gfx.IDENTITY, w, h, gfx.BLACK)
     give_raster(move o)
-    if c.gave_up() { return [] }
+    if c.gave_up() {
+        end_canvas(move c)
+        return []
+    }
     let px: Vec<u8> = Vec.with_capacity(w.to_u64() * h.to_u64() * 4)
     c.each_row(0, h, { row => for v in row { px.push_u32_le((v & 0xff00ff00) | ((v >> 16) & 0xff) | ((v & 0xff) << 16)) } })
     end_canvas(move c)
@@ -115,6 +136,8 @@ pub struct OwnRaster {
     /// What single glyphs are made on, one at most. A canvas for each took three times as long as the glyph, and one that lies in
     /// here rather than behind a pointer ten times: a raster is moved whenever it is taken.
     priv small: Vec<ras.Canvas> = []
+    /// Copied from [[shot.limit_work]] when this raster is taken. 0 keeps the real limit.
+    priv cap: i64 = 0
 }
 pub fn OwnRaster.new() -> OwnRaster { OwnRaster { store: ras.Store.new(), cache: ras.Cache.new() } }
 
@@ -148,6 +171,7 @@ priv fn OwnRaster.draw_in(mut o: OwnRaster, p: gfx.Picture, handles: sk.Handles,
         }
     }
     let c = ras.Canvas.on(w, h, back)
+    if o.cap > 0 { c.set_most_work(o.cap) }
     c.contrast = text_contrast()
     c.gamma = text_gamma()
     c.swap_cache(mut o.cache)

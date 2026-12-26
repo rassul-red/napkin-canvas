@@ -36,6 +36,22 @@ test "shots are scaled, cropped and opaque" {
     }
 }
 
+test "giving up still frees the canvas" {
+    provide { sk.Lib } {
+        let p = painted(32.0, 16.0, 0xff0000)
+        shot.limit_work(1)
+        defer shot.limit_work(0)
+        let before = shot.canvases_ended()
+        let missed = try { render_picture_png(p, [32, 16], 1.0, .None)? }
+        match missed {
+            .Ok(_) => assert false,
+            .Err(e) => assert "$e".starts_with("the artboard takes too long"),
+        }
+        assert shot.canvases_ended() == before + 1
+        p.free()
+    }
+}
+
 test "png keeps alpha only where there is some" {
     provide { sk.Lib } {
         let clear = sk.Image.from_rgba(1, 2, false, [9, 8, 7, 255, 0, 0, 0, 0])

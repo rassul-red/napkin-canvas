@@ -75,14 +75,19 @@ test "Linux: names and missing characters get the fonts Chrome gets" {
 test "every font of the list opens, and goes by its own name" {
     provide { std.sys.Host } {
         let s = open()
-        // A Mac has hundreds.
-        for name in s.names() {
-            if std.os.target() is .MacOs { break }
+        let names = s.names()
+        // A Mac has hundreds. A bounded sample still has to open real fonts.
+        let most: u64 = if std.os.target() is .MacOs { std.num.min(names.len(), 24) } else { names.len() }
+        let n: u64 = 0
+        for i in 0..most {
+            let name = names[i].clone()
             let all = s.styles(name)
             assert !all.is_empty()
             let f = match s.load(all[0]) { .Some(f) => f, .None => { assert false; return } }
             let l = fonts.line(f, f.default_instance(), name, 16.0)
             assert f.glyph_count > 0 && l.ascent >= 0.0 && l.ascent < 200.0
+            n += 1
         }
+        assert n == most
     }
 }
