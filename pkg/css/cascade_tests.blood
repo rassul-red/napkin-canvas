@@ -354,6 +354,18 @@ test "anchors" {
     assert s.anchors.len() == 2
 }
 
+test "a flip stores the turned anchor area" {
+    let t = dom.parse("<style>p { position: absolute; position-area: bottom; position-try-fallbacks: flip-block, flip-start }</style><p>x")
+    let s = styled(t)
+    let k = s.entries[all_of(t, "p")[0].to_u64()].style.to_u64()
+    assert s.all[k].anchor_area == .Some([AreaSpan { axis: .X, from: 0, to: 3 }, AreaSpan { axis: .Y, from: 2, to: 3 }])
+    assert s.all[k].tries.len() == 2
+    let over = s.all[s.all[k].tries[0].to_u64()].anchor_area
+    let across = s.all[s.all[k].tries[1].to_u64()].anchor_area
+    assert over == .Some([AreaSpan { axis: .X, from: 0, to: 3 }, AreaSpan { axis: .Y, from: 0, to: 1 }])
+    assert across == .Some([AreaSpan { axis: .Y, from: 0, to: 3 }, AreaSpan { axis: .X, from: 2, to: 3 }])
+}
+
 test "writing modes and columns" {
     let page = "<style>div { writing-mode: vertical-rl; columns: 3 10em; column-rule: 2px solid red }</style><div><p>x</div>"
     assert got(page, "p, div", "writing-mode") == "vertical-rl | vertical-rl"

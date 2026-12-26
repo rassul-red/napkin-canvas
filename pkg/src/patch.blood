@@ -1068,7 +1068,12 @@ pub fn delete_element(html: str, elem: SourceElement) -> PatchResult fails { Pat
     } else if line_end < html.len() {
         model.ByteSpan.new(line_start, line_end + 1)
     } else if line_start > 0 {
-        model.ByteSpan.new(line_start - 1, line_end)
+        // The line break before this last line. A CRLF file has both bytes; taking only the `\n` leaves a `\r`.
+        let from: u64 = line_start - 1
+        if line_start >= 2 && html.byte(line_start - 2) == '\r' && html.byte(line_start - 1) == '\n' {
+            from = line_start - 2
+        }
+        model.ByteSpan.new(from, line_end)
     } else {
         model.ByteSpan.new(line_start, line_end)
     }
@@ -1259,13 +1264,49 @@ pub fn write_atomic(path: str, content: str) -> str needs { std.sys.Fs } fails {
     sha256_hex(content)
 }
 
+/// `/` separates on every system. `\` separates only when `windows` is set.
+priv fn is_sep(b: u8, windows: bool) -> bool { b == '/' || (windows && b == '\\') }
+
+/// `dir`, the file `name`, and the separator in front of that name (`/` when `path` has none).
+priv fn file_dir_name(path: str) -> (str, str, u8) {
+    file_dir_name_with(path, std.os.target() is .Windows)
+}
+
+/// `windows` treats `\` and a drive as Windows does. Elsewhere `\` is a character of a name.
+priv fn file_dir_name_with(path: str, windows: bool) -> (str, str, u8) {
+    let cut: u64 = path.len()
+    while cut > 0 && is_sep(path.byte(cut - 1), windows) { cut -= 1 }
+    let name_end: u64 = cut
+    while cut > 0 && !is_sep(path.byte(cut - 1), windows) { cut -= 1 }
+    let sep: u8 = if cut == 0 { '/' } else { path.byte(cut - 1) }
+    let dir: str = if cut == 0 {
+        "."
+    } else if cut == 1 {
+        path[0..1].clone()
+    } else if windows && path[0..cut - 1].len() == 2 && path.byte(1) == ':' && std.text.is_ascii_alpha(path.byte(0)) {
+        path[0..cut].clone()
+    } else {
+        path[0..cut - 1].clone()
+    }
+    (dir, path[cut..name_end].clone(), sep)
+}
+
+/// Hidden sibling of `path`: `C:\dir\a.html` writes `C:\dir\.a.html.<pid>.<n>.tmp`.
+priv fn sibling_tmp(path: str, pid: i32, n: u64) -> str {
+    sibling_tmp_with(path, pid, n, std.os.target() is .Windows)
+}
+
+/// `windows` keeps a drive's separator. Tests pass it so a drive path is checked on every OS.
+priv fn sibling_tmp_with(path: str, pid: i32, n: u64, windows: bool) -> str {
+    let (dir, name, sep) = file_dir_name_with(path, windows)
+    let rooted = dir == "/" || dir.ends_with("/") || (windows && (dir == "\\" || dir.ends_with("\\")))
+    let glue = if rooted { "" } else { std.text.from_scalar(sep.to_u32()) }
+    "$dir$glue.$name.$pid.$n.tmp"
+}
+
 /// Whether `path` has a last component that can name a file.
 priv fn names_a_file(path: str) -> bool {
-    let end: u64 = path.len()
-    while end > 0 && path.byte(end - 1) == '/' { end -= 1 }
-    let start: u64 = end
-    while start > 0 && path.byte(start - 1) != '/' { start -= 1 }
-    let name: str = path[start..end].clone()
+    let (_, name, _) = file_dir_name(path)
     !(name.is_empty() || name == "..")
 }
 
@@ -1274,22 +1315,16 @@ priv fn replace_file(path: str, content: str) needs { std.sys.Fs } fails { std.s
     if !names_a_file(target) {
         fail PatchError.InvalidPatch("not a file path: $path")
     }
-    let cut: u64 = target.len()
-    while cut > 0 && target.byte(cut - 1) == '/' { cut -= 1 }
-    let name_end: u64 = cut
-    while cut > 0 && target.byte(cut - 1) != '/' { cut -= 1 }
-    let dir: str = if cut == 0 { "." } else if cut == 1 { "/" } else { target[..cut - 1].clone() }
-    let name: str = target[cut..name_end].clone()
+    let (dir, name, _) = file_dir_name(target)
 
     // Zero when the target does not exist yet, or on a filesystem without permission bits.
     let mode: u32 = try { std.sys.Fs.stat(target)?.mode.to_u32() } catch { std.sys.IoError { .. } => 0 }
 
     let (pid, seed) = std.sys.Fs.temp_seed(name)
-    let prefix: str = if dir == "/" { "" } else { dir.clone() }
     let n: u64 = 0
     let tmp: str = ""
     loop {
-        tmp = "$prefix/.$name.$pid.${std.u64.wrapping_add(seed, n)}.tmp"
+        tmp = sibling_tmp(target, pid, std.u64.wrapping_add(seed, n))
         try {
             write_new_file(tmp, content, mode)?
             break

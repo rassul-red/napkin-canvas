@@ -138,7 +138,7 @@ priv fn box_weft(src: [u32], a: Weft, n: i32, lead: i32, mut dst: [u32], b: Weft
 }
 /// The same with a Gaussian.
 @overflow(wrap)
-priv fn gauss_weft(src: [u32], a: Weft, n: i32, lead: i32, mut dst: [u32], b: Weft, m: i32, many: u64, p: SidePlan) {
+priv fn gauss_weft(src: [u32], a: Weft, n: i32, lead: i32, mut dst: [u32], b: Weft, m: i32, many: u64, p: SidePlan, arm: bool) {
     let g = p.gauss.view_of()
     let w = g.len().to_i32()
     for i in 0..m {
@@ -156,12 +156,14 @@ priv fn gauss_weft(src: [u32], a: Weft, n: i32, lead: i32, mut dst: [u32], b: We
             bb = bb + wbyte(q, 16) * u * f
             aa = aa + wbyte(q, 24) * u * f
         }
-        put_across(wtop(r) | wtop(gg) << usplat(8) | wtop(bb) << usplat(16) | wtop(aa) << usplat(24), mut dst, b.at + i.to_u64() * b.step, b.next, many)
+        put_across(wtop(r, arm) | wtop(gg, arm) << usplat(8) | wtop(bb, arm) << usplat(16) | wtop(aa, arm) << usplat(24), mut dst, b.at + i.to_u64() * b.step, b.next, many)
     }
 }
 @inline(always)
-priv fn wtop(v: simd<f32, 8>) -> simd<u32, 8> { wtrunc(wmin(wmax(v * wsplat(255.0) + wsplat(0.5), wsplat(0.0)), wsplat(255.0))) }
+priv fn wtop(v: simd<f32, 8>, arm: bool) -> simd<u32, 8> { wtrunc(wmin(wmax(v * wsplat(255.0) + wsplat(0.5), wsplat(0.0)), wsplat(255.0)), arm) }
 priv fn soft_lines(src: [u32], a: Weft, n: i32, lead: i32, mut dst: [u32], b: Weft, m: i32, lines: i32, p: SidePlan) {
+    // Once per blur pass. The eight-pixel loop below only reads this flag.
+    let arm: bool = on_arm()
     let ring: Vec<Four> = []
     let i: u64 = 0
     let all = imax(lines, 0).to_u64()
@@ -169,7 +171,7 @@ priv fn soft_lines(src: [u32], a: Weft, n: i32, lead: i32, mut dst: [u32], b: We
         let many = std.num.min(8u64, all - i)
         let x = Weft { at: a.at + i * a.next, ..a }
         let y = Weft { at: b.at + i * b.next, ..b }
-        if p.gauss.len() == 0 { box_weft(src, x, n, lead, mut dst, y, m, many, p, mut ring) } else { gauss_weft(src, x, n, lead, mut dst, y, m, many, p) }
+        if p.gauss.len() == 0 { box_weft(src, x, n, lead, mut dst, y, m, many, p, mut ring) } else { gauss_weft(src, x, n, lead, mut dst, y, m, many, p, arm) }
         i += many
     }
 }

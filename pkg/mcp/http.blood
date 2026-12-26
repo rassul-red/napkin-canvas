@@ -446,14 +446,21 @@ priv fn curl_config(request: Request, data: str) -> std.bytes.Bytes {
 }
 
 priv fn curl_exchange(request: Request, stop: web.Stop) -> Reply
-    needs { std.sys.Process, std.sys.Fs }
+    needs { std.sys.Process, std.sys.Fs, sk.Lib }
     fails { McpError }
 {
     if request.body.len() <= CURL_INLINE_BODY {
         return run_curl(request, curl_config(request, request.body), stop)?
     }
+    // `TempDir.with_prefix` reads `std.sys.Env`, and that service cannot cross into `serve`'s worker.
+    // `/tmp` is the old location. Windows uses the user temp (`GetTempPathW`) so the body is not left in a shared directory.
+    let base = if std.os.target() is .Windows {
+        sk.temp_directory() ?? fail McpError.Io("no temporary directory")
+    } else {
+        "/tmp"
+    }
     try {
-        let dir = std.r#test.TempDir.new_in("/tmp", "napkin-mcp")?
+        let dir = std.r#test.TempDir.new_in(base, "napkin-mcp")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let path = dir.join("body.json")?
         std.sys.Fs.write(path, std.bytes.of_str(request.body))?

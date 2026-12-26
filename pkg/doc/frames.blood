@@ -376,30 +376,107 @@ fn FileNet.load_page(mut n: FileNet, url: str, room: Room) -> Option<(PageKind, 
     }
 }
 
-priv fn is_inside(path: str, folder: str) -> bool {
+priv fn is_sep(b: u8) -> bool { b == '/' || (std.os.target() is .Windows && b == '\\') }
+
+/// ASCII letters fold. Every other byte, including UTF-8, is copied: `push_byte` refuses those.
+priv fn fold_ascii(path: str) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < path.len() {
+        let b = path.byte(i)
+        if b < 128 {
+            out.push_byte(if b >= 'A' && b <= 'Z' { b + 32 } else { b })
+            i += 1
+        } else {
+            let n: u64 = if b >= 240 { 4 } else if b >= 224 { 3 } else if b >= 192 { 2 } else { 1 }
+            let end = if i + n > path.len() { path.len() } else { i + n }
+            out.push(path[i..end])
+            i = end
+        }
+    }
+    out
+}
+
+/// `windows` turns `\` into `/` and folds ASCII letters. Otherwise `\` is a character of a name.
+priv fn with_slashes(path: str, windows: bool) -> str {
+    let flat = if windows { path.replace("\\", "/") } else { path.clone() }
+    if windows { fold_ascii(flat) } else { flat }
+}
+
+/// `path` is strictly inside `folder`. `windows` applies Windows separators and case folding.
+/// `C:\board2` is not inside `C:\board`.
+priv fn path_inside(path: str, folder: str, windows: bool) -> bool {
     if folder == "" { return false }
-    folder == "/" || (path.len() > folder.len() && path.starts_with(folder) && path.byte(folder.len()) == '/')
+    let p = with_slashes(path, windows)
+    let f = with_slashes(folder, windows)
+    if f == "/" { return p.len() > 1 && p.starts_with("/") }
+    p.len() > f.len() && p.starts_with(f) && p.byte(f.len()) == '/'
+}
+
+priv fn is_inside(path: str, folder: str) -> bool { path_inside(path, folder, std.os.target() is .Windows) }
+
+/// Index of the last separator. `\` counts only when `windows` is set; elsewhere it is a name.
+priv fn last_sep(path: str, windows: bool) -> u64 {
+    let slash = path.rfind("/") ?? 0
+    if !windows { return slash }
+    let back = path.rfind("\\") ?? 0
+    if slash > back { slash } else { back }
+}
+
+/// A drive or a backslash. Linux and macOS keep `\` as a character of a name.
+priv fn windows_shaped(path: str, windows: bool) -> bool {
+    if !windows { return false }
+    if path.contains("\\") { return true }
+    path.len() >= 2 && std.text.is_ascii_alpha(path.byte(0)) && path.byte(1) == ':'
+}
+
+/// `C:`, `C:\` or `C:/`: the whole disk, which is not a frame sandbox. `C:` exists on Windows
+/// (it is that drive's current directory), so it must be rejected before `resolve`.
+/// A `\` after the colon counts only when `windows` is set.
+priv fn bare_drive(path: str, windows: bool) -> bool {
+    if path.len() < 2 || !std.text.is_ascii_alpha(path.byte(0)) || path.byte(1) != ':' { return false }
+    path.len() == 2 || (path.len() == 3 && (path.byte(2) == '/' || (windows && path.byte(2) == '\\')))
 }
 
 /// The real path of the nearest folder above `path` that exists.
 priv fn real_folder(path: str) -> str needs { std.sys.Fs } {
-    let at: str = std.path.normalize(path)
+    real_folder_with(path, std.os.target() is .Windows)
+}
+
+/// `windows` keeps a drive and `\` out of a POSIX name. `resolve` would otherwise hang
+/// `C:\...` under the working directory, and the drive root is not a sandbox.
+priv fn real_folder_with(path: str, windows: bool) -> str needs { std.sys.Fs } {
+    let shaped = windows_shaped(path, windows)
+    let at: str = if shaped { path.clone() } else { std.path.normalize(path) }
     while at != "" {
-        at = at[0..at.rfind("/") ?? 0].clone()
-        if at == "" { break }
+        let cut = last_sep(at, windows)
+        if cut == 0 { break }
+        at = at[0..cut].clone()
+        if at == "" || bare_drive(at, windows) { return "" }
         let real: str = std.sys.Fs.resolve(at) catch { _ => "" }
-        if real != "" { return if real == "/" { "" } else { real } }
+        if real == "" { continue }
+        if real == "/" || (windows && real == "\\") || bare_drive(real, windows) { return "" }
+        if shaped {
+            let dir = false
+            try {
+                let st = std.sys.Fs.stat(real)?
+                dir = st.kind is .Dir
+            } catch { std.sys.IoError { .. } => {} }
+            if !dir { continue }
+        }
+        return real
     }
     ""
 }
 
 /// The folder for the frames of a page at `path`: the engine's when the page is in it, else its own.
+/// A Windows path whose folder cannot be named is closed, not the whole disk.
 fn Engine.folder_for(e: Engine, path: Option<str>, base: str) -> str needs { std.sys.Fs } {
     let file = path.clone() ?? (path_of_url(base) ?? "")
     if file == "" { return "" }
     let own = real_folder(file)
     let folder: str = if e.folder == "" { "" } else { std.sys.Fs.resolve(e.folder) catch { _ => "" } }
-    if is_inside("$own/x", folder) { folder } else if own == "" { "/" } else { own }
+    if is_inside("$own/x", folder) { folder } else if own == "" { if windows_shaped(file, std.os.target() is .Windows) { "" } else { "/" } } else { own }
 }
 
 /// Records the page, and those inside it first: each wants its own fonts in the engine.

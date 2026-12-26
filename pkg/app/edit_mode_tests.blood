@@ -315,10 +315,12 @@ test "undo in a file leaves what an agent wrote since, and leaves the file alone
         // That step is gone, and there was no other.
         assert !m.can_undo("slide-1") && !m.undo_html("slide-1")? && text_of(path)? == over
 
-        // An edit that could not be written is no step.
-        assert allow(dir, "555")
-        let written: Option<()> = try { retitle(mut m, mut ui, "Mine")? }
-        assert allow(dir, "755") && written.is_none() && !m.can_undo("slide-1") && text_of(path)? == over
+        // An edit that could not be written is no step. Windows has no Unix mode bits to refuse it with.
+        if !(std.os.target() is .Windows) {
+            assert allow(dir, "555")
+            let written: Option<()> = try { retitle(mut m, mut ui, "Mine")? }
+            assert allow(dir, "755") && written.is_none() && !m.can_undo("slide-1") && text_of(path)? == over
+        }
         m.cancel_inline_edit()
 
         // A file that is gone does not come back, and its step is not in the way of others.

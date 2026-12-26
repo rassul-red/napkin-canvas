@@ -33,6 +33,21 @@ test "a recording outlives whoever made it and is drawn by many threads" {
         r.free()
     }
 }
+test "giving up still ends the canvas" {
+    provide { sk.Lib } {
+        let c = gfx.Canvas.new(gfx.Rect.xywh(0.0, 0.0, 32.0, 16.0))
+        c.draw_rect(0.0, 0.0, 32.0, 16.0, gfx.Paint.fill(gfx.rgb(0xff0000)))
+        let p = c.finish()
+        let images = sk.Handles.new()
+        limit_work(1)
+        defer limit_work(0)
+        let before = canvases_ended()
+        assert window_pixels(p, images, 32, 16).is_empty()
+        assert canvases_ended() == before + 1
+        limit_work(0)
+        assert !window_pixels(p, images, 32, 16).is_empty()
+    }
+}
 test "no recording can be kept and let go" {
     provide { sk.Lib } {
         sk.NO_RECORDED.retain()

@@ -328,6 +328,36 @@ test "delete removes whole line or inline span" {
     }
 }
 
+test "deleting the last line of a crlf file drops the carriage return too" {
+    let html: str = "<p>a</p>\r\n<div>x</div>"
+    let map = SourceMap.parse(html)
+    assert delete_element(html, elem(map, "div"))?.html == "<p>a</p>"
+
+    let lf: str = "<p>a</p>\n<div>x</div>"
+    let lf_map = SourceMap.parse(lf)
+    assert delete_element(lf, elem(lf_map, "div"))?.html == "<p>a</p>"
+
+    let only: str = "<div>x</div>\r\n"
+    let only_map = SourceMap.parse(only)
+    assert delete_element(only, elem(only_map, "div"))?.html == ""
+
+    let trailed: str = "<p>a</p>\r\n<div>x</div>\r\n"
+    let trailed_map = SourceMap.parse(trailed)
+    assert delete_element(trailed, elem(trailed_map, "div"))?.html == "<p>a</p>\r\n"
+
+    let middle: str = "<p>a</p>\r\n<div>x</div>\r\n<span>z</span>"
+    let middle_map = SourceMap.parse(middle)
+    assert delete_element(middle, elem(middle_map, "div"))?.html == "<p>a</p>\r\n<span>z</span>"
+
+    let first: str = "<p>a</p>\r\n<div>x</div>"
+    let first_map = SourceMap.parse(first)
+    assert delete_element(first, elem(first_map, "p"))?.html == "<div>x</div>"
+
+    let single: str = "<div>x</div>"
+    let single_map = SourceMap.parse(single)
+    assert delete_element(single, elem(single_map, "div"))?.html == ""
+}
+
 test "apply patch chains text styles and nudge" {
     provide { std.sys.Host } {
         let overview: str = fixture("02-overview.html")?
@@ -421,6 +451,18 @@ test "numbers are written as Rust writes them" {
     assert plain_f64(1.5e-7) == "0.00000015"
 }
 
+test "an atomic write stays beside the file, including on a drive" {
+    assert sibling_tmp("/dir/a.html", 7, 1) == "/dir/.a.html.7.1.tmp"
+    assert sibling_tmp("dir/a.html", 7, 1) == "dir/.a.html.7.1.tmp"
+    assert sibling_tmp("a.html", 7, 1) == "./.a.html.7.1.tmp"
+    assert sibling_tmp("/a.html", 7, 1) == "/.a.html.7.1.tmp"
+    assert sibling_tmp_with("C:\\dir\\a.html", 7, 1, true) == "C:\\dir\\.a.html.7.1.tmp"
+    assert sibling_tmp_with("C:\\a.html", 7, 1, true) == "C:\\.a.html.7.1.tmp"
+    assert sibling_tmp("C:/dir/a.html", 7, 1) == "C:/dir/.a.html.7.1.tmp"
+    // `\` is a character of a name unless `windows` is set, so this stays one component.
+    assert sibling_tmp_with("..\\..\\etc\\passwd", 7, 1, false) == "./...\\..\\etc\\passwd.7.1.tmp"
+}
+
 test "write atomic replaces the file and returns sha256" {
     provide { std.sys.Host } {
         let overview: str = fixture("02-overview.html")?
@@ -452,18 +494,21 @@ test "write atomic follows a symlink, keeps permissions and reports a missing fo
         let real: str = dir.join("real.html")?
         let link: str = dir.join("link.html")?
         std.sys.write_text(real, "old")?
-        set_mode(real, 0x1A0)?
-        std.sys.Fs.symlink(real, link)?
-        let _ = write_atomic(link, "new")?
-        assert std.sys.Fs.read_text(real)? == "new"
-        assert std.sys.Fs.read_link(link)? == real
-        assert std.sys.Fs.stat(real)?.mode.to_u32() & 0x1FF == 0x1A0
-        assert std.sys.Fs.list(dir.path())?.len() == 2
+        if !(std.os.target() is .Windows) { set_mode(real, 0x1A0)? }
+        let linked = false
+        try { std.sys.Fs.symlink(real, link)?; linked = true } catch { std.sys.IoError { .. } => {} }
+        if linked {
+            let _ = write_atomic(link, "new")?
+            assert std.sys.Fs.read_text(real)? == "new"
+            assert std.sys.Fs.read_link(link)? == real
+            if !(std.os.target() is .Windows) { assert std.sys.Fs.stat(real)?.mode.to_u32() & 0x1FF == 0x1A0 }
+            assert std.sys.Fs.list(dir.path())?.len() == 2
+        }
 
         let lost = try write_atomic(dir.join("no/such.html")?, "x")
         assert lost is .Err(.Io(_))
-        if lost is .Err(e) {
-            assert "$e" == "I/O error: No such file or directory (os error 2)"
+        if !(std.os.target() is .Windows) {
+            if lost is .Err(e) { assert "$e" == "I/O error: No such file or directory (os error 2)" }
         }
     }
 }

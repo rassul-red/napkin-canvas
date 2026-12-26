@@ -150,7 +150,9 @@ fn with_shell<R>(f: (mut Shell) -> R from { f }) -> R needs { Kit } {
     std.hot.with_box_mut<Shell, R>(handle, f)
 }
 
-fn uptime_ns() -> u64 needs { Kit } { Kit.uptime(CLOCK_UPTIME_RAW) }
+fn uptime_ns() -> u64 needs { Kit } {
+    if std.os.target() is .MacOs { Kit.uptime(CLOCK_UPTIME_RAW) } else { 0 }
+}
 
 const CLOCK_UPTIME_RAW: u32 = 8
 
@@ -263,11 +265,20 @@ pub fn wake() needs { Waker } {
 pub fn now_ns() -> u64 needs { Waker } {
     if std.os.target() is .MacOs {
         Waker.uptime(CLOCK_UPTIME_RAW)
+    } else if std.os.target() is .Linux {
+        linux_now_ns()
     } else {
-        let t = TimeSpec { seconds: 0, nanos: 0 }
-        let _ = Waker.clock(1, mut t)
-        t.seconds.to_u64() * 1_000_000_000 + t.nanos.to_u64()
+        // QueryPerformanceCounter, the monotonic nanosecond clock Blood exposes on Windows.
+        std.perf.now_ns()
     }
+}
+
+/// `CLOCK_MONOTONIC`. The call sits behind the Linux check so it is not reachable on Windows.
+fn linux_now_ns() -> u64 needs { Waker } {
+    if !(std.os.target() is .Linux) { return 0 }
+    let t = TimeSpec { seconds: 0, nanos: 0 }
+    let _ = Waker.clock(1, mut t)
+    t.seconds.to_u64() * 1_000_000_000 + t.nanos.to_u64()
 }
 
 // -- frames -----------------------------------------------------------------------------------

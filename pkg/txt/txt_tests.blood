@@ -376,10 +376,21 @@ test "room between letters comes after a vowel sign, not before it" {
     }
 }
 
+/// These widths are Liberation Sans. Arial, the fallback, kerns the small-cap case change.
+priv fn liberation_sans_installed() -> bool needs { std.sys.Fs } {
+    for dir in fonts.common_dirs() {
+        for e in std.fs_ops.walk_dir(dir) catch { _ => [] } {
+            if e.path.contains("LiberationSans") { return true }
+        }
+    }
+    false
+}
+
 test "small capitals of all letters are not kerned where the case changes" {
     provide { sk.Lib, std.sys.SystemFs } {
+        if !liberation_sans_installed() { return }
         let f = own_fonts()
-        let s = sheet(["family=Liberation Sans|Arial;size=50", "family=Liberation Sans|Arial;size=35"])
+        let s = sheet(["family=Liberation Sans;size=50", "family=Liberation Sans;size=35"])
         s.all[0].text.caps = .AllSmall
         let small = line(mut f, s, 1, "T").width + line(mut f, s, 1, "A").width
         // The font does kern the two.
@@ -443,7 +454,7 @@ priv fn heft(want: f32, have: i32) -> f64 {
 test "text presentation goes past the emoji font that a page lists last" {
     provide { sk.Lib, std.sys.SystemFs } {
         let f = own_fonts()
-        let emoji = if std.os.target() is .MacOs { "Apple Color Emoji" } else { "Noto Color Emoji" }
+        let emoji = if std.os.target() is .Windows { "Segoe UI Emoji" } else if std.os.target() is .MacOs { "Apple Color Emoji" } else { "Noto Color Emoji" }
         let s = sheet(["family=Helvetica|Liberation Sans;size=20", "family=Helvetica|Liberation Sans|$emoji;size=20"])
         for t in ["\u{2197}\u{fe0e}", "\u{2714}\u{fe0e}"] {
             let (a, b) = (line(mut f, s, 0, t), line(mut f, s, 1, t))

@@ -138,9 +138,42 @@ test "a new board needs a name that makes a new visible folder" {
         for good in ["Untitled 3", "Осенний каталог", "v1.2", "  padded  "] {
             assert new_board_problem(place, good) is .None
         }
-        for bad in ["", "   ", "a/b", "..", ".hidden", "a:b", "Untitled"] {
+        for bad in ["", "   ", "a/b", "..", ".hidden", "a:b", "Untitled", "a\\b", "a*b", "a?b", "a\"b", "a<b", "a>b", "a|b"] {
             assert new_board_problem(place, bad) is .Some(_)
         }
+    }
+}
+
+test "a drive and a share stay roots, and a backslash is a separator on windows" {
+    assert file_name_of_with("C:\\board\\a.html", true) == .Some("a.html")
+    assert parent_of_with("C:\\board\\a.html", true) == .Some("C:/board")
+    assert file_name_of_with("C:\\", true) is .None && parent_of_with("C:\\", true) is .None
+    assert file_name_of_with("\\\\server\\share\\a.html", true) == .Some("a.html")
+    assert parent_of_with("\\\\server\\share\\a.html", true) == .Some("//server/share")
+    assert same_path_with("C:\\Board\\a.html", "c:/board/a.html", true)
+    assert !same_path_with("..\\..\\etc\\passwd", "../../etc/passwd", false)
+    assert file_name_of_with("..\\..\\etc\\passwd", false) == .Some("..\\..\\etc\\passwd")
+    assert same_path("/a/b", "/a/b") && !same_path("/a/b", "/a/c")
+    assert parent_of("/a/b") == .Some("/a") && file_name_of("/") is .None
+    let share = parent_of("//server/share") ?? ""
+    assert if std.os.target() is .Windows { share == "//server" } else { share == "/server" }
+    if std.os.target() is .Windows {
+        assert file_name_of("C:\\board\\a.html") == .Some("a.html")
+    } else {
+        assert file_name_of("..\\..\\etc\\passwd") == .Some("..\\..\\etc\\passwd")
+        assert !same_path("..\\..\\etc\\passwd", "/etc/passwd")
+    }
+}
+
+test "home is HOME, then the Windows profile" {
+    provide { std.sys.Env.Fixed(std.sys.EnvMap.from([("USERPROFILE", "C:\\Users\\alice"), ("HOMEDRIVE", "C:"), ("HOMEPATH", "\\Users\\alice")])?) } {
+        assert home_dir() == .Some("C:\\Users\\alice")
+    }
+    provide { std.sys.Env.Fixed(std.sys.EnvMap.from([("HOMEDRIVE", "C:"), ("HOMEPATH", "\\Users\\alice")])?) } {
+        assert home_dir() == .Some("C:\\Users\\alice")
+    }
+    provide { std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "/home/alice")])?) } {
+        assert home_dir() == .Some("/home/alice")
     }
 }
 

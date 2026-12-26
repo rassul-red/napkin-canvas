@@ -16,6 +16,40 @@ fn Harness.call(h: Harness, op: str, agent: str, body: str) -> Said needs { std.
     h.call_in("deck", op, agent, body)?
 }
 
+/// A value for a `'`-quoted JSON string. A Windows path's `\` would otherwise be an escape.
+fn json_text(text: str) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < text.len() {
+        let b = text.byte(i)
+        if b < 128 {
+            if b == '\\' || b == '"' {
+                out.push("\\")
+                out.push_byte(b)
+            } else if b == '\n' {
+                out.push("\\n")
+            } else if b == '\r' {
+                out.push("\\r")
+            } else if b == '\t' {
+                out.push("\\t")
+            } else if b < 32 {
+                out.push("\\u00")
+                out.push_byte("0123456789abcdef".byte((b >> 4).to_u64()))
+                out.push_byte("0123456789abcdef".byte((b & 15).to_u64()))
+            } else {
+                out.push_byte(b)
+            }
+            i += 1
+        } else {
+            let n: u64 = if b >= 240 { 4 } else if b >= 224 { 3 } else if b >= 192 { 2 } else { 1 }
+            let end = if i + n > text.len() { text.len() } else { i + n }
+            out.push(text[i..end])
+            i = end
+        }
+    }
+    out
+}
+
 fn Harness.call_in(h: Harness, project: str, op: str, agent: str, body: str) -> Said needs { std.sys.Net } fails { Trouble } {
     let text = body.replace("'", "\"")
     let who = if agent.is_empty() { "" } else { "X-Canvas-Agent: $agent\r\n" }

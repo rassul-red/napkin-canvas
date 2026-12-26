@@ -21,9 +21,12 @@ priv fn relative_to(path: str, root: Root) -> Option<str> needs { std.sys.Fs } {
 }
 
 priv fn has_parent_step(path: str) -> bool {
-    for part in path.split("/") { if part == ".." { return true } }
+    for part in path_parts(path) { if part == ".." { return true } }
     false
 }
+
+/// A backslash is a name on Linux and macOS, and a separator on Windows.
+priv fn rejects_backslash() -> bool { !(std.os.target() is .Windows) }
 
 /// Refuses a target that a symbolic link would put outside the project folder: its deepest
 /// existing folder, and the file itself when there is one, must be inside.
@@ -48,10 +51,10 @@ priv fn resolve_new_html_path(root: Root, raw: str) -> str needs { std.sys.Fs } 
     let said: str = raw.trim().clone()
     let shown = debug_str(said)
     if said.is_empty() { fail ServerError.bad_request("path must not be empty") }
-    if said.contains("\u{0}") || said.contains("\\") { fail ServerError.bad_request("Invalid artboard path $shown") }
+    if said.contains("\u{0}") || (rejects_backslash() && said.contains("\\")) { fail ServerError.bad_request("Invalid artboard path $shown") }
     if has_parent_step(said) { fail ServerError.bad_request("Artboard path $shown must not contain `..`") }
     let rel: str = said.clone()
-    if said.starts_with("/") {
+    if !(root_kind(said) is .Relative) {
         let below = strip_base(said, root.real)
         if below.is_none() { below = strip_base(said, root.path) }
         let .Some(inside) = below else { fail ServerError.bad_request("Artboard path $shown must be inside the project folder ${root.real}") }

@@ -1,10 +1,55 @@
-/// File paths as the app uses them.
+/// File paths as the app uses them. `/` and, on Windows, `\` separate; a drive path is already absolute.
 namespace app
+
+priv fn is_sep(b: u8) -> bool { b == '/' || (std.os.target() is .Windows && b == '\\') }
+
+/// `C` then `:`, read as bytes. Slicing the first two bytes traps when a letter crosses byte 2 (`中.html`, `a日.html`).
+priv fn has_drive_prefix(path: str) -> bool {
+    path.len() >= 2 && path.byte(1) == ':' && std.text.is_ascii_alpha(path.byte(0))
+}
+
+/// A component that is only `C:`.
+priv fn is_drive(part: str) -> bool { part.len() == 2 && has_drive_prefix(part) }
+
+/// `/...`, and on Windows also `\...`, `C:\...`, `C:/...` and `\\server\share`.
+priv fn is_absolute_path(path: str) -> bool {
+    if path.len() == 0 { return false }
+    if path.byte(0) == '/' { return true }
+    if !(std.os.target() is .Windows) { return false }
+    if path.byte(0) == '\\' { return true }
+    has_drive_prefix(path) && (path.len() == 2 || is_sep(path.byte(2)))
+}
+
+/// One spelling. On Windows `\` becomes `/`. A backslash is a name on Linux and macOS.
+priv fn slash_form(path: str) -> str {
+    if std.os.target() is .Windows { path.replace("\\", "/") } else { path.clone() }
+}
 
 /// The last component of `path`; `None` for the root and the empty path.
 priv fn file_name(path: str) -> Option<str> {
-    let last = try { std.path.file_name_in(std.path.host_flavor(), path)? } catch { NotFound { .. } => return .None }
-    if last.is_empty() || last == "/" || last == "." || last == ".." { .None } else { .Some(last) }
+    let end = path.len()
+    while end > 1 && is_sep(path.byte(end - 1)) { end -= 1 }
+    if end == 0 { return .None }
+    let at = end
+    while at > 0 && !is_sep(path.byte(at - 1)) { at -= 1 }
+    let name = path[at..end].clone()
+    if name.is_empty() || name == "/" || name == "." || name == ".." || is_drive(name) { .None } else { .Some(name) }
+}
+
+/// `child` under `base`. An absolute `child` is itself. The result uses `/`.
+priv fn join_path(base: str, child: str) -> str {
+    if is_absolute_path(child) || base.is_empty() { return slash_form(child) }
+    let out = slash_form(base)
+    if !out.is_empty() && !out.ends_with("/") { out.push("/") }
+    out.push(slash_form(child))
+    out
+}
+
+/// The same file, whatever the slashes. On Windows the letters of a drive do not matter.
+priv fn same_file(a: str, b: str) -> bool {
+    let left = slash_form(a)
+    let right = slash_form(b)
+    if std.os.target() is .Windows { left.eq_ignore_ascii_case(right) } else { left == right }
 }
 
 priv fn is_dir(path: str) -> bool needs { std.sys.Fs } {
@@ -17,5 +62,11 @@ priv fn is_file(path: str) -> bool needs { std.sys.Fs } {
     info.kind is .File
 }
 
-/// `path` with its links resolved, or as it is when nothing is there.
-priv fn canonical(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.resolve(path) catch { _ => path.clone() } }
+/// `path` with its links resolved, or as it is when nothing is there. On Windows the spelling uses `/`.
+/// A missing path is not given a drive letter: Windows `resolve` invents one for `/nowhere`.
+priv fn canonical(path: str) -> str needs { std.sys.Fs } {
+    let flat = slash_form(path)
+    let resolved = std.sys.Fs.resolve(flat) catch { _ => return flat }
+    if (try std.sys.Fs.stat(resolved)).is_err() { return flat }
+    slash_form(resolved)
+}

@@ -66,14 +66,14 @@ fn play_files(h: Harness) needs { PlayServices } fails { Trouble } {
     // Text: new folders are made, and it reads back the same.
     let written = h.ok("file.write", "Fable", "{'path':'styles/extra.css','content':'body { background: #111; }\\n'}")?
     assert written.at("path") == "styles/extra.css"
-    assert mode_of("${h.workspace}/styles/extra.css")? == 0o644
+    if !(std.os.target() is .Windows) { assert mode_of("${h.workspace}/styles/extra.css")? == 0o644 }
     let back = h.ok("file.read", "", "{'path':'styles/extra.css'}")?
     assert back.at("content") == "body { background: #111; }\n"
     assert back.at("revision") == written.at("revision")
     // Writing again makes the file anew; only a patch keeps its mode.
-    set_mode("${h.workspace}/styles/extra.css", 0o600)?
+    if !(std.os.target() is .Windows) { set_mode("${h.workspace}/styles/extra.css", 0o600)? }
     h.ok("file.write", "Fable", "{'path':'styles/extra.css','content':'p {}'}")?
-    assert mode_of("${h.workspace}/styles/extra.css")? == 0o644
+    if !(std.os.target() is .Windows) { assert mode_of("${h.workspace}/styles/extra.css")? == 0o644 }
 
     // Bytes, in base64.
     let png = h.ok("file.write", "Fable", "{'path':'assets/pixel.png','content':'$PIXEL_PNG','encoding':'base64'}")?

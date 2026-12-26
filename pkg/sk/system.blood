@@ -38,10 +38,34 @@ pub fn large_blocks_go_back() needs { Lib } {
 /// that run for days. Call it first of all, before threads and before a file is open.
 pub fn start_sparing() needs { Lib } { Lib.start_sparing() }
 /// How much memory the machine has, in bytes; 0 when the system does not say.
-pub fn memory_size() -> u64 needs { Lib } {
-    // _SC_PHYS_PAGES and _SC_PAGESIZE
-    let (pages, size) = if std.os.target() is .MacOs { (Lib.sysconf(200), Lib.sysconf(29)) } else { (Lib.sysconf(85), Lib.sysconf(30)) }
-    if pages > 0 && size > 0 { pages.to_u64() * size.to_u64() } else { 0 }
+pub fn memory_size() -> u64 needs { Lib } { Lib.total_memory() }
+
+/// Room for a canonical path, including the trailing 0. `PATH_MAX` of Linux, the larger one.
+const PATH_BYTES: u64 = 4096
+
+/// `path` as the system names it. None when it does not exist, is not valid UTF-8 for the system, or will not fit.
+pub fn canonical_path(path: str) -> Option<str> needs { Lib } {
+    let out: Vec<u8> = []
+    for _ in 0..PATH_BYTES { out.push(0) }
+    provide { std.mem.Arena } {
+        let given = std.ffi.CStr.from_str(path) catch { std.Malformed { .. } => return .None }
+        if Lib.canonical(given, mut out) == 0 { return .None }
+    }
+    let end: u64 = 0
+    while end < out.len() && out[end] != 0 { end += 1 }
+    if end == 0 { return .None }
+    .Some(std.text.from_utf8_lossy(out[0..end]))
+}
+
+/// Where a temporary file goes. Windows is `GetTempPathW` (the user temp, UTF-8). Everywhere else it is `/tmp`.
+pub fn temp_directory() -> Option<str> needs { Lib } {
+    let out: Vec<u8> = []
+    for _ in 0..PATH_BYTES { out.push(0) }
+    if Lib.temp_dir(mut out) == 0 { return .None }
+    let end: u64 = 0
+    while end < out.len() && out[end] != 0 { end += 1 }
+    if end == 0 { return .None }
+    .Some(std.text.from_utf8_lossy(out[0..end]))
 }
 
 /// Where words can be broken with a hyphen. macOS knows, and Chrome asks it too; on Linux Chrome hyphenates nothing

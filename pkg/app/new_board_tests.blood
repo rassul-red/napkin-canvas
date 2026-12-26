@@ -40,7 +40,9 @@ test "the connect command runs from any terminal" {
         let bin = "${temp.path()}/bin"
         std.sys.Fs.make_dir_all(bin)?
         std.sys.write_text("$bin/napkin", "")?
-        let dirs = "/nowhere:$bin"
+        // Windows separates PATH with `;`. A `:` would cut a drive path in two.
+        let sep = if std.os.target() is .Windows { ";" } else { ":" }
+        let dirs = "/nowhere$sep$bin"
         assert program_for_terminal("$bin/napkin", dirs) == "napkin"
         // Started from the Dock: not on the PATH, and the path has a space in it.
         let app = "/Applications/Napkin Canvas.app/Contents/MacOS/napkin"

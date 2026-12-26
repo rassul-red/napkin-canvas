@@ -49,6 +49,42 @@ test "shared numbers keep what they get first, also when more threads wait for t
     }
 }
 
+test "a path is the one the system names, and a missing one is none" {
+    provide { Lib, std.sys.Host } {
+        std.r#test.with_temp_dir("sk-path", { dir: str =>
+            let folder = "$dir/示例"
+            let file = "$folder/a.txt"
+            std.sys.Fs.make_dir_all(folder)?
+            std.sys.Fs.write(file, std.bytes.of_str("hi"))?
+            let named = canonical_path(file) ?? ""
+            assert named.ends_with("a.txt") && named.contains("示例") && named.len() >= file.len()
+            assert canonical_path("$dir/missing-not-there").is_none()
+            let link = "$dir/link.txt"
+            let linked = false
+            try { std.sys.Fs.symlink(file, link)?; linked = true } catch { std.sys.IoError { .. } => {} }
+            if linked {
+                let via = canonical_path(link) ?? ""
+                assert via.ends_with("a.txt") && via.contains("示例")
+            }
+        })?
+    }
+}
+
+test "a temporary directory is the one the system gives" {
+    provide { Lib, std.sys.Host } {
+        let dir = temp_directory() ?? ""
+        assert dir.len() > 0
+        assert std.sys.Fs.exists(dir)?
+        if std.os.target() is .Windows {
+            let drive = dir.len() >= 2 && dir.byte(1) == ':'
+            let share = dir.starts_with("\\\\")
+            assert drive || share
+        } else {
+            assert dir == "/tmp"
+        }
+    }
+}
+
 test "pixels about to be freed can be emptied, whatever their size" {
     provide { Lib } {
         for n in [0u64, 1, 5000, 262144, 300001, 2000003] {

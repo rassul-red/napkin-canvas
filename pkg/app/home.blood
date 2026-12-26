@@ -50,7 +50,7 @@ priv struct NewBoard {
 /// Looks again at whether the board can be made, after its name or place changed.
 fn NewBoard.check(mut d: NewBoard) needs { std.sys.Env, std.sys.Fs } {
     let name = d.name.display_text()
-    d.folder = model.display_path(std.path.join(d.place, name.trim().clone()))
+    d.folder = model.display_path(join_path(d.place, name.trim().clone()))
     d.problem = model.new_board_problem(d.place, name)
 }
 
@@ -398,7 +398,7 @@ fn Home.create_board(mut h: Home) needs { AppServices } {
     dialog.check()
     // When it cannot be made the dialog stays, and says why.
     if dialog.problem.is_none() {
-        let folder = std.path.join(dialog.place, dialog.name.buffer.trim().clone())
+        let folder = join_path(dialog.place, dialog.name.buffer.trim().clone())
         try {
             std.sys.Fs.make_dir_all(folder)?
             h.open_folder(folder)

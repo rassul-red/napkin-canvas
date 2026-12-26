@@ -183,11 +183,20 @@ test "symlinked artboards are discovered, symlinked directories are not followed
             let deck: str = join_path(root, "deck")
             write(join_path(root, "outside/real.html"), "<title>Linked</title>")?
             std.sys.Fs.make_dir_all(deck)?
-            std.sys.Fs.symlink(join_path(root, "outside/real.html"), join_path(deck, "linked.html"))?
-            std.sys.Fs.symlink(join_path(root, "outside"), join_path(deck, "folder"))?
-            let boards = discover_artboards(deck)?
-            assert summary(boards) == ["1:linked.html"]
-            assert boards[0].title == "Linked"
+            let linked = false
+            try {
+                std.sys.Fs.symlink(join_path(root, "outside/real.html"), join_path(deck, "linked.html"))?
+                std.sys.Fs.symlink(join_path(root, "outside"), join_path(deck, "folder"))?
+                linked = true
+            } catch {
+                std.sys.IoError { .. } => {}
+            }
+            if !(std.os.target() is .Windows) { assert linked }
+            if linked {
+                let boards = discover_artboards(deck)?
+                assert summary(boards) == ["1:linked.html"]
+                assert boards[0].title == "Linked"
+            }
         })?
     }
 }
@@ -556,7 +565,65 @@ test "a framed page is part of the artboard around it" {
     }
 }
 
+test "a drive, a share and a backslash are absolute, and one folder does not contain the next" {
+    assert join_path_with("C:\\board", "a.html", true) == "C:/board/a.html"
+    assert join_path_with("C:\\board\\", "sub\\a.html", true) == "C:/board/sub/a.html"
+    assert is_absolute_path_with("C:\\board\\a.html", true) && is_absolute_path_with("C:/board/a.html", true) && is_absolute_path_with("\\\\server\\share\\a.html", true)
+    assert !is_absolute_path_with("board/a.html", true) && !is_absolute_path_with("C:relative", true)
+    assert normalize_path_with("C:\\board\\sub\\..\\a.html", true) == "C:/board/a.html"
+    assert normalize_path_with("\\\\server\\share\\a\\..\\b.html", true) == "//server/share/b.html"
+    assert normalize_path("/a/../b") == "/b" && normalize_path("a/../../b") == "../b"
+    assert path_starts_with_with("C:\\board\\a.html", "C:\\board", true) && !path_starts_with_with("C:\\board2\\a.html", "C:\\board", true)
+    assert path_starts_with_with("C:/board/sub/a", "C:\\board", true)
+    assert components_below_with("C:\\board", "C:\\board\\sub\\a.html", true) == .Some(["sub", "a.html"])
+    assert resolve_local_ref_with("/deck", "C:/board/a.png", true) == .Some("C:/board/a.png")
+    assert resolve_local_ref("/deck", "file:///C:/board/a.png") == .Some("C:/board/a.png")
+    assert resolve_local_ref("/deck", "art/a.png") == .Some("/deck/art/a.png")
+    if std.os.target() is .Windows {
+        assert join_path("C:\\board", "a.html") == "C:/board/a.html"
+        assert is_absolute_path("\\\\server\\share\\a.html")
+        assert resolve_local_ref("/deck", "\\\\server\\share\\a.png") == .Some("//server/share/a.png")
+    }
+}
+
+test "a backslash stays inside the board on linux and macos" {
+    let escaped = "..\\..\\etc\\passwd"
+    assert normalize_path_with(escaped, false) == escaped
+    assert !is_absolute_path_with(escaped, false) && !is_absolute_path_with("\\etc\\passwd", false)
+    assert resolve_local_ref_with("/deck", escaped, false) == .Some("/deck/$escaped")
+    assert resolve_local_ref_with("/deck", "\\\\server\\share\\a.png", false) == .Some("/deck/\\\\server\\share\\a.png")
+    if std.os.target() is .Windows { return }
+    assert normalize_path(escaped) == escaped
+    assert !is_absolute_path(escaped) && !is_absolute_path("\\etc\\passwd")
+    let joined = resolve_local_ref("/deck", escaped) ?? ""
+    assert joined == "/deck/$escaped" && !joined.contains("/etc/")
+}
+
+test "a protocol-relative url is never a file, and a file url keeps its host" {
+    assert resolve_local_ref("/deck", "//cdn.example.com/a.png").is_none()
+    assert extract_css_assets("/deck/a.css", ".a { background: url(//cdn.example.com/a.png) }").is_empty()
+    assert extract_linked_assets("/deck/a.html", "<img src=\"//cdn.example.com/a.png\">").is_empty()
+    assert resolve_local_ref("/deck", "file:///C:/board/a.png") == .Some("C:/board/a.png")
+    assert resolve_local_ref("/deck", "file://localhost/C:/board/a.png") == .Some("C:/board/a.png")
+    assert resolve_local_ref("/deck", "file://LOCALHOST/C:/board/a.png") == .Some("C:/board/a.png")
+    assert resolve_local_ref("/deck", "file://server/share/a.png") == .Some("//server/share/a.png")
+    assert resolve_local_ref("/deck", "file://server/share/a%20b.png?x#y") == .Some("//server/share/a b.png")
+    assert resolve_local_ref_with("/deck", "\\\\server\\share\\a.png", true) == .Some("//server/share/a.png")
+}
+
+test "a windows bell has no ear, so the watcher asks it on every tick" {
+    if !(std.os.target() is .Windows) { return }
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.Poll.Live, std.os.Libc, FsEvents } {
+        std.r#test.with_temp_dir("watch-deaf", { dir: str =>
+            let bell: Bell = Bell.open(dir)?
+            defer Bell.close(move bell)
+            assert bell.is_deaf()
+        })?
+    }
+}
+
 test "a bell rings for a saved file, for a call, and not by itself" {
+    if std.os.target() is .Windows { return }
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.Poll.Live, std.os.Libc, FsEvents } {
         std.r#test.with_temp_dir("watch-bell", { dir: str =>
             let root: str = temp_root(dir)?

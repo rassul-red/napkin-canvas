@@ -165,7 +165,7 @@ fn Bell.waker(mut b: Bell) -> Option<std.sys.Waker> {
 }
 
 /// Whether changes or calls may go by unheard, so that one has to look every now and then.
-fn Bell.is_deaf(b: Bell) -> bool { !b.works || b.misses }
+fn Bell.is_deaf(b: Bell) -> bool { b.ear < 0 || !b.works || b.misses }
 
 /// Listens to these directories too, those that are there. True when one is new, so that what happened in it before may have gone by.
 fn Bell.follow(mut b: Bell, dirs: Set<str>) -> bool needs { std.sys.Fs } {

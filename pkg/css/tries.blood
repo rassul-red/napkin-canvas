@@ -173,16 +173,18 @@ priv fn turn_over(mut e: Eng, mut s: Style, down: bool, flat: bool) {
     s.margin[b] = m
     if down == flat { s.align_self = other_end(s.align_self) } else { s.justify_self = other_end(s.justify_self) }
     if s.anchor_area is .Some(spans) {
+        // `is` binds a copy. Turn that copy, then store it, or the flip is dropped.
+        let turned = spans
         for i in 0..2 {
-            let hit = match spans[i].axis {
+            let hit = match turned[i].axis {
                 .X => !down
                 .Y => down
                 .Block => down == flat
                 .Inline => down != flat
             }
-            if hit { spans[i] = AreaSpan { from: 3 - spans[i].to, to: 3 - spans[i].from, ..spans[i] } }
+            if hit { turned[i] = AreaSpan { from: 3 - turned[i].to, to: 3 - turned[i].from, ..turned[i] } }
         }
-        s.anchor_area = .Some(spans)
+        s.anchor_area = .Some(turned)
     }
 }
 
@@ -217,14 +219,16 @@ priv fn lay_across(mut e: Eng, mut s: Style, around: Around) {
     s.safe = kept
     if s.anchor_area is .Some(spans) {
         // One axis starts at the near side, the other at the far one.
+        // `is` binds a copy. Turn that copy, then store it, or the swap is dropped.
+        let turned = spans
         let crossed = (block is 1 | 2) != (line is 1 | 2)
         for i in 0..2 {
-            let p = spans[i]
+            let p = turned[i]
             p.axis = across_from(p.axis)
             if crossed && !p.logical { p = AreaSpan { from: 3 - p.to, to: 3 - p.from, ..p } }
-            spans[i] = p
+            turned[i] = p
         }
-        s.anchor_area = .Some(spans)
+        s.anchor_area = .Some(turned)
     }
 }
 

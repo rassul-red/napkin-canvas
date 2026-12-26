@@ -736,7 +736,7 @@ priv const PLAIN_KEY: u32 = 0x400000
 priv fn emoji_inst(mut f: Fonts, set: u32) -> u32 needs { sk.Lib } {
     let si = set.to_u64()
     if f.cache.sets[si].others.lookup(EMOJI_KEY) is .Some(k) { return k }
-    let name = if std.os.target() is .MacOs { "Apple Color Emoji" } else { "Noto Color Emoji" }
+    let name = if std.os.target() is .Windows { "Segoe UI Emoji" } else if std.os.target() is .MacOs { "Apple Color Emoji" } else { "Noto Color Emoji" }
     let fam = system_family(mut f.cache, name)
     let k = NONE
     if fam != NONE {

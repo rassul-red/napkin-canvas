@@ -13,7 +13,12 @@ const DEFAULT_PORT: u16 = 4318
 
 /// Whether `exe` is the program inside a macOS app (`Name.app/Contents/MacOS/napkin`).
 fn in_app_bundle(exe: str) -> bool {
-    let parts = exe.split("/")
+    let slashed = ""
+    for i in 0..exe.len() {
+        let b = exe.byte(i)
+        slashed.push_byte(if b == '\\' { '/' } else { b })
+    }
+    let parts = slashed.split("/")
     let n = parts.len()
     n >= 4 && parts[n - 2] == "MacOS" && parts[n - 3] == "Contents" && parts[n - 4].ends_with(".app") && parts[n - 4].len() > 4
 }
@@ -30,7 +35,7 @@ fn draws(wanted: Request) -> bool {
     match wanted { .Open(_) | .Shot(_) | .Pdf(_) | .Inspect(_) | .Bench(_) => true, _ => false }
 }
 
-fn run(wanted: Request) needs { app.AppHost, std.sys.Dns, std.sys.FsSys, std.sys.Signals, Sys } fails { Failure } {
+fn run(wanted: Request) needs { app.AppHost, std.sys.Dns, std.sys.FsSys, std.sys.Signals, sk.Lib } fails { Failure } {
     match wanted {
         .Open(args) => run_open(args)?
         .Serve(args) => run_serve(args)?
@@ -46,7 +51,7 @@ fn run(wanted: Request) needs { app.AppHost, std.sys.Dns, std.sys.FsSys, std.sys
 }
 
 /// Runs the request; what went wrong goes to stderr.
-fn succeeds(wanted: Request) -> bool needs { app.AppHost, std.sys.Dns, std.sys.FsSys, std.sys.Signals, Sys } {
+fn succeeds(wanted: Request) -> bool needs { app.AppHost, std.sys.Dns, std.sys.FsSys, std.sys.Signals, sk.Lib } {
     try {
         run(wanted)?
         true
@@ -61,7 +66,7 @@ fn succeeds(wanted: Request) -> bool needs { app.AppHost, std.sys.Dns, std.sys.F
 pub fn main() -> u8 {
     // `Env.Snapshot`: the server's threads read the environment, and only the snapshot may be read there.
     provide {
-        Sys, mac.Sys, mac.Waker, gpu.Metal, app.LiveResize, sk.Lib, std.os.Libc, std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemProcess,
+        mac.Sys, mac.Waker, gpu.Metal, app.LiveResize, sk.Lib, std.os.Libc, std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemProcess,
         std.sys.Clock.Live, std.sys.Random.Live, std.sys.Net.Live, std.sys.Unix.Live, std.sys.Dns.Live, std.sys.Poll.Live, std.sys.Env.Snapshot,
         std.sys.FsSys, std.sys.Signals.Live, std.tasks.PoolTasks, watcher.FsEvents,
     } {

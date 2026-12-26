@@ -70,7 +70,7 @@ fn FileNet.load_file(mut n: FileNet, url: str) -> Option<Vec<u8>> needs { std.sy
             return .None
         }
     }
-    let real: str = std.sys.Fs.resolve(path) catch { _ => path.clone() }
+    let real = local_path(std.sys.Fs.resolve(path) catch { _ => path.clone() })
     if !n.loaded_files.contains(real) { n.loaded_files.push(real) }
     .Some(bytes)
 }
@@ -80,13 +80,45 @@ priv fn short_url(url: str) -> str {
     "${start_of(url, 96)}…"
 }
 
-/// `file://` URL of an absolute path.
-pub fn url_of_path(path: str) -> str {
-    let out = "file://"
-    for i in 0..path.len() {
-        let b = path.byte(i)
+/// On Windows `\` becomes `/`. A backslash is a name on Linux and macOS.
+priv fn slash_path(path: str, windows: bool) -> str {
+    if windows { path.replace("\\", "/") } else { path.clone() }
+}
+
+/// `path` as local files are compared. On Windows `\` becomes `/`. A backslash is a name elsewhere.
+pub fn local_path(path: str) -> str {
+    slash_path(path, std.os.target() is .Windows)
+}
+
+/// The same local file. On Windows the letters of a drive do not matter, and `\` matches `/`.
+pub fn same_local(a: str, b: str) -> bool {
+    let left = local_path(a)
+    let right = local_path(b)
+    if std.os.target() is .Windows { left.eq_ignore_ascii_case(right) } else { left == right }
+}
+
+priv fn drive_path(path: str) -> bool {
+    path.len() >= 2 && std.text.is_ascii_alpha(path.byte(0)) && path.byte(1) == ':' && (path.len() == 2 || path.byte(2) == '/')
+}
+
+/// `file://` URL of an absolute path. On Windows a drive becomes `file:///C:/...` and a share `file://server/share`.
+pub fn url_of_path(path: str) -> str { url_of_path_with(path, std.os.target() is .Windows) }
+
+/// `windows` rewrites `\` and keeps drive letters and shares. Linux and macOS pass false.
+priv fn url_of_path_with(path: str, windows: bool) -> str {
+    let slashed = slash_path(path, windows)
+    let body = slashed.clone()
+    let prefix = "file://"
+    if windows && slashed.starts_with("//") {
+        prefix = "file:"
+    } else if windows && drive_path(slashed) {
+        body = "/$slashed"
+    }
+    let out = prefix
+    for i in 0..body.len() {
+        let b = body.byte(i)
         let plain = b > ' ' && b < 127 && b != '"' && b != '#' && b != '<' && b != '>' && b != '?' && b != '`'
-            && b != '{' && b != '}' && b != '%' && b != '\\'
+            && b != '{' && b != '}' && b != '%'
         if plain { out.push_byte(b) } else {
             out.push_byte('%')
             out.push_byte("0123456789ABCDEF".byte((b >> 4).to_u64()))
@@ -96,11 +128,19 @@ pub fn url_of_path(path: str) -> str {
     out
 }
 
+/// `/C:/...` from a `file:///` URL is the drive path `C:/...`.
+priv fn drive_url_path(path: str) -> bool {
+    path.len() >= 3 && path.byte(0) == '/' && std.text.is_ascii_alpha(path.byte(1)) && path.byte(2) == ':' && (path.len() == 3 || path.byte(3) == '/')
+}
+
 /// The path of a `file:` URL, percent-decoded and without its query and fragment.
 pub fn path_of_url(url: str) -> Option<str> {
     let u = std.url.parse(url) catch { _ => return .None }
-    if u.scheme != "file" || (u.host != "" && u.host != "localhost") { return .None }
-    try { .Some(percent_decode(u.path).into_str()?) } catch { _ => .None }
+    if u.scheme != "file" { return .None }
+    let decoded: str = try { percent_decode(u.path).into_str()? } catch { _ => return .None }
+    if u.host != "" && u.host != "localhost" { return .Some("//${u.host}$decoded") }
+    if drive_url_path(decoded) { return .Some(decoded[1..decoded.len()].clone()) }
+    .Some(decoded)
 }
 
 /// Whether `u` starts with `data:`. A name like `Ёжик.png` has a letter across its fifth byte.

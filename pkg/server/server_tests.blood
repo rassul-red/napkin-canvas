@@ -1,6 +1,19 @@
 /// A server over real sockets: health, refusals, the guard.
 namespace server
 
+test "ctrl+c and term can be watched" {
+    provide { std.sys.Host } {
+        let signals = std.sys.Signals.open([.Int, .Term])?
+        defer signals.close() ?? ()
+        assert (std.sys.Signals.try_recv(signals) ?? .None).is_none()
+        if std.os.target() is .Windows {
+            assert std.sys.Signals.poll_fd(signals).is_none()
+        } else {
+            assert std.sys.Signals.poll_fd(signals).is_some()
+        }
+    }
+}
+
 test "health, errors and the local-only guard" {
     provide { sk.Lib, Machine } { assert with_deck(.Health) == "" }
 }

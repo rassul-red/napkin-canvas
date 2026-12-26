@@ -176,13 +176,14 @@ fn DocWorker.drop_doc(mut me: DocWorker, at: u64) needs { sk.Lib } {
 
 fn DocWorker.invalidate(mut me: DocWorker, path: str) needs { sk.Lib, std.sys.Fs } {
     let canonical = resolved_or_same(path)
-    let gone: Vec<str> = [canonical.clone(), path.clone()]
+    let gone: Vec<str> = []
     let at = me.docs.len()
     while at > 0 {
         at -= 1
         let file: str = me.docs[at].file.clone()
         let assets = me.docs[at].page.loaded_assets.clone()
-        if file == canonical || file == path || assets.contains(canonical) || assets.contains(path) {
+        // `resolve` spells a Windows path with `\`; the cache and the watcher use `/`.
+        if doc.same_local(file, canonical) || doc.same_local(file, path) || assets_include(assets, canonical) || assets_include(assets, path) {
             gone.push(file)
             me.drop_doc(at)
         }
@@ -192,13 +193,30 @@ fn DocWorker.invalidate(mut me: DocWorker, path: str) needs { sk.Lib, std.sys.Fs
 
 /// Drops what was loaded for the board in `folder`.
 fn DocWorker.leave(mut me: DocWorker, folder: str) needs { sk.Lib } {
-    let inside = "$folder/"
     let at = me.docs.len()
     while at > 0 {
         at -= 1
-        if me.docs[at].file.starts_with(inside) { me.drop_doc(at) }
+        if inside_folder(me.docs[at].file, folder) { me.drop_doc(at) }
     }
-    me.shots.retain { shot => !shot.key.file.starts_with(inside) }
+    me.shots.retain { shot => !inside_folder(shot.key.file, folder) }
+}
+
+priv fn assets_include(assets: Vec<str>, path: str) -> bool {
+    for asset in assets { if doc.same_local(asset, path) { return true } }
+    false
+}
+
+/// `file` is `folder` or something inside it. On Windows `\` matches `/` and drive letters fold.
+priv fn inside_folder(file: str, folder: str) -> bool {
+    let file = doc.local_path(file)
+    let root = doc.local_path(folder)
+    while root.len() > 1 && root.ends_with("/") { root = root[..root.len() - 1].clone() }
+    if root.is_empty() || file.len() < root.len() { return false }
+    let head = file[..root.len()].clone()
+    let same = if std.os.target() is .Windows { head.eq_ignore_ascii_case(root) } else { head == root }
+    if !same { return false }
+    if file.len() == root.len() { return true }
+    file.byte(root.len()) == '/'
 }
 
 fn DocWorker.invalidate_all(mut me: DocWorker) needs { sk.Lib } {

@@ -1088,19 +1088,37 @@ priv fn trim_quotes(s: str) -> str {
 
 /// Resolves a reference to a local filesystem path, or `.None` for remote/inline/fragment refs.
 priv fn resolve_local_ref(base: str, reference: str) -> Option<str> {
+    resolve_local_ref_with(base, reference, std.os.target() is .Windows)
+}
+
+/// `windows` selects drive letters, UNC and `\` as a separator. Linux and macOS pass false.
+priv fn resolve_local_ref_with(base: str, reference: str, windows: bool) -> Option<str> {
     let raw: str = trim_unicode(decode_entities(trim_unicode(reference)))
-    if raw.is_empty() || raw.starts_with("#") || raw.starts_with("//") { return .None }
+    if raw.is_empty() || raw.starts_with("#") { return .None }
+    // `//host/...` is a protocol-relative URL on every OS. On Windows the same spelling is a
+    // UNC share, so leaving it would make `Fs.read` open SMB. A real share is `\\server\share`
+    // or `file://server/share`.
+    if raw.starts_with("//") { return .None }
     let is_file_url: bool = matches_ignore_case_at(raw, 0, "file:")
     let rest: str = raw.clone()
+    let share: str = ""
     if is_file_url {
         rest = cut(raw, 5, raw.len())
         if rest.starts_with("//") {
-            // Drop an optional host (`file://localhost/x`).
             let after: str = cut(rest, 2, rest.len())
-            rest = match find_byte(after, 0, '/') {
-                .Some(slash) => cut(after, slash, after.len()),
+            let slash: Option<u64> = find_byte(after, 0, '/')
+            let host: str = match slash {
+                .Some(at) => cut(after, 0, at),
+                .None => after.clone(),
+            }
+            let path: str = match slash {
+                .Some(at) => cut(after, at, after.len()),
                 .None => "",
             }
+            // `file://localhost/...` and `file:///...` are this machine. Any other host is a UNC share.
+            let host_name: str = percent_decode(host)
+            if !is_local_file_host(host_name) { share = host_name.clone() }
+            rest = path
         }
     } else if has_url_scheme(raw) {
         return .None
@@ -1109,11 +1127,41 @@ priv fn resolve_local_ref(base: str, reference: str) -> Option<str> {
     while end < rest.len() && rest.byte(end) != '?' && rest.byte(end) != '#' { end += 1 }
     if end == 0 { return .None }
     let decoded: str = percent_decode(cut(rest, 0, end))
-    if is_file_url || is_absolute_path(decoded) {
-        .Some(normalize_path(decoded))
-    } else {
-        .Some(normalize_path(join_path(base, decoded)))
+    if is_file_url && decoded.len() >= 3 && decoded.byte(0) == '/' && std.text.is_ascii_alpha(decoded.byte(1)) && decoded.byte(2) == ':'
+        && (decoded.len() == 3 || decoded.byte(3) == '/') {
+        decoded = cut(decoded, 1, decoded.len())
     }
+    if !share.is_empty() {
+        // `file://host/path` is that host on every OS. A backslash in the path separates only on Windows.
+        return .Some(share_path(share, decoded, windows))
+    }
+    if is_file_url || is_absolute_path_with(decoded, windows) {
+        .Some(normalize_path_with(decoded, windows))
+    } else {
+        .Some(normalize_path_with(join_path_with(base, decoded, windows), windows))
+    }
+}
+
+/// `file://host/path` written as `//host/path`. `..` cannot climb above the host.
+priv fn share_path(share: str, path: str, windows: bool) -> str {
+    let flat = if windows { path.replace("\\", "/") } else { path.clone() }
+    let parts: Vec<str> = []
+    for part in flat.split("/") {
+        if part.is_empty() || part == "." { continue }
+        if part == ".." {
+            if parts.len() > 0 { parts.truncate(parts.len() - 1) }
+            continue
+        }
+        parts.push(part.clone())
+    }
+    let joined = std.text.join(parts, "/")
+    if joined.is_empty() { "//$share" } else { "//$share/$joined" }
+}
+
+/// `file:///` and `file://localhost` name this machine. `localhost` is nine bytes, so a longer host
+/// that only starts with that word stays a share.
+priv fn is_local_file_host(host: str) -> bool {
+    host.is_empty() || (host.len() == 9 && matches_ignore_case_at(host, 0, "localhost"))
 }
 
 /// `scheme:` per RFC 3986 (letter, then letters/digits/`+`/`-`/`.`), at least two characters so

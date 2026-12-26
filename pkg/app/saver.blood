@@ -136,7 +136,8 @@ priv fn announce_write(state: server.AppState, project: str, workspace: str, hom
             for i in 0..board.cards.len() {
                 if !(board.cards[i].kind is .Artboard) { continue }
                 let raw = board.cards[i].html_path.clone() ?? ""
-                if resolve_source_path(raw, workspace, home) != .Some(path.clone()) { continue }
+                let found = resolve_source_path(raw, workspace, home)
+                if !(found is .Some(got) && same_file(got, canonical(path))) { continue }
                 board.cards[i].revision = .Some(revision.clone())
                 shown.push((board.cards[i].id.clone(), raw))
             }
