@@ -24,7 +24,12 @@ struct Texture {
     /// Of the image, which is larger when the texture could not be.
     real_w: i32
     real_h: i32
+    /// Many images share it, each in a place of its own.
+    shared: bool = false
 }
+/// The smallest size of a shared texture that is read: a pixel of the next one is wider than the 4 px that
+/// `render.prepare_tile` leaves around an image, and would have some of its neighbour.
+pub const SHARED_LEVEL: f32 = 2.0
 @derive(Copy)
 priv struct Held { t: Texture, used: u64, bytes: u64, own: bool }
 /// Bytes of images nobody has asked for lately.
@@ -195,6 +200,39 @@ pub fn Gpu.take(mut g: Gpu, m: Made) -> gfx.Image needs { Metal } {
     g.drop_image(m.image)
     let _ = g.keep_image(m, true)
     m.image
+}
+/// An empty texture of `side * side` px under the number `id`, for many small images that come one by one with
+/// `write_atlas_tile`. It stays as long as one from `take`. False when there is no room for it.
+pub fn Gpu.new_atlas_page(mut g: Gpu, id: u32, side: i32, mipmapped: bool) -> bool needs { Metal } {
+    if id == 0 { return false }
+    let raw = image_texture(g.device, side, side, mipmapped)
+    if raw == 0 { return false }
+    // Metal does not promise that a new texture is clear
+    let rows = std.num.min(side, 64)
+    let clear = Vec.zeroed_u8(side.to_u64() * rows.to_u64() * 4)
+    let y: i32 = 0
+    while y < side {
+        let n = std.num.min(rows, side - y)
+        let _ = mac.metal.write_texture(raw, 0, y.to_u32(), side.to_u32(), n.to_u32(), clear)
+        y += n
+    }
+    let page = gfx.Image { id, w: side, h: side }
+    g.drop_image(page)
+    let m = made_of(0, page, raw, side, side, mipmapped)
+    let _ = g.keep_image(Made { t: Texture { shared: true, ..m.t }, ..m }, true)
+    true
+}
+/// Puts `w * h` px, blue, green, red and alpha, at `x, y` of such a texture. Its smaller sizes are made once, by the
+/// next frame, however many came. A frame still under way may show them already. False when they do not fit.
+pub fn Gpu.write_atlas_tile(mut g: Gpu, id: u32, x: i32, y: i32, w: i32, h: i32, bgra: [u8]) -> bool needs { Metal } {
+    let t = match g.images.get_view(id) {
+        .Some(h) => h.t
+        .None => return false
+    }
+    if !t.shared || x < 0 || y < 0 || w <= 0 || h <= 0 { return false }
+    if mac.metal.write_texture(t.raw, x.to_u32(), y.to_u32(), w.to_u32(), h.to_u32(), bgra) == 0 { return false }
+    if !g.fresh.contains(t.raw) { g.fresh.push(t.raw) }
+    true
 }
 /// Drops the images that were given and are not among `ids`.
 pub fn Gpu.keep_only(mut g: Gpu, ids: Vec<u32>) needs { Metal } {
