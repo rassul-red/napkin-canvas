@@ -24,16 +24,12 @@ pub struct Server {
     priv stop: Stop,
 }
 
-/// The addresses `host` stands for, the preferred one first. `localhost` is two, in the order
-/// macOS resolves it.
-priv fn socket_addresses(host: str, port: u16) -> Vec<(str, std.sys.SocketAddr)> {
-    if lower(host) == "localhost" {
-        return [("::1", std.sys.SocketAddr.localhost_v6(port)), ("127.0.0.1", std.sys.SocketAddr.localhost(port))]
-    }
+/// The address `host` is written as; `localhost` is not one address but two, see [[web.open_localhost]].
+priv fn socket_address(host: str, port: u16) -> Option<(str, std.sys.SocketAddr)> {
     let bare: str = if host.starts_with("[") && host.ends_with("]") { host[1..host.len() - 1].clone() } else { host.clone() }
-    if (try std.sys.Ipv4Addr.parse(bare)) is .Ok(ip) { return [("$ip", std.sys.SocketAddr.v4(ip, port))] }
-    if (try std.sys.Ipv6Addr.parse(bare)) is .Ok(ip) { return [("$ip", std.sys.SocketAddr.v6(ip, port))] }
-    []
+    if (try std.sys.Ipv4Addr.parse(bare)) is .Ok(ip) { return .Some(("$ip", std.sys.SocketAddr.v4(ip, port))) }
+    if (try std.sys.Ipv6Addr.parse(bare)) is .Ok(ip) { return .Some(("$ip", std.sys.SocketAddr.v6(ip, port))) }
+    .None
 }
 
 /// Binds `config.host:config.port`. Refuses a non-loopback host without a token unless
@@ -104,71 +100,62 @@ priv fn close_listeners(move slot: std.sync.Channel<std.os.Fd>) needs { std.sys.
 
 /// Binds `settled.host`, which names one address.
 priv fn bind_one(move settled: Config, move stop: Stop) -> Server needs { std.sys.Net } fails { BindError } {
-    let why: BindError = BindError.BadHost { host: settled.host.clone() }
-    for (name, address) in socket_addresses(settled.host, settled.port) {
-        match move (try std.sys.Net.listen(address, std.sys.ListenOptions { backlog: 1024 })) {
-            .Ok(listener) => {
-                let port: u16 = std.sys.Net.local_port(listener) ?? settled.port
-                let slot: std.sync.Channel<std.os.Fd> = std.sync.Channel.new(2)
-                match move slot.try_send(move listener) {
-                    .Ok(_) => {},
-                    .Err(unsent) => close_unsent(move unsent),
-                }
-                return Server { listener: slot, config: settled, ip: name.clone(), port, stop: move stop }
-            },
-            .Err(e) => { why = BindError.Listen { host: settled.host.clone(), port: settled.port, source: e } },
-        }
-        break
+    let .Some((ip, address)) = socket_address(settled.host, settled.port) else {
+        stop.release()
+        fail BindError.BadHost { host: settled.host.clone() }
     }
-    stop.release()
-    fail why
+    match move (try std.sys.Net.listen(address, std.sys.ListenOptions { backlog: 1024 })) {
+        .Ok(listener) => {
+            let port: u16 = std.sys.Net.local_port(listener) ?? settled.port
+            let slot: std.sync.Channel<std.os.Fd> = std.sync.Channel.new(1)
+            match move slot.try_send(move listener) {
+                .Ok(_) => {},
+                .Err(unsent) => close_unsent(move unsent),
+            }
+            Server { listener: slot, config: settled, ip, port, stop: move stop }
+        },
+        .Err(e) => {
+            stop.release()
+            fail BindError.Listen { host: settled.host.clone(), port: settled.port, source: e }
+        },
+    }
 }
 
-/// Binds `::1` and then `127.0.0.1`. `ephemeral` uses the port the first family was given for the second.
+/// Binds `::1` and then `127.0.0.1`, the order in which macOS resolves the name. `ephemeral` uses the port the first
+/// family was given for the second.
 priv fn open_localhost(settled: Config, ephemeral: bool) -> LocalBind needs { std.sys.Net } {
     let slot: std.sync.Channel<std.os.Fd> = std.sync.Channel.new(2)
     let why: BindError = BindError.BadHost { host: settled.host.clone() }
     let shown_ip: str = ""
-    let shown_port: u16 = settled.port
-    let any: bool = false
-    let port_now: u16 = settled.port
-    for n in 0..2 {
-        let family: str = if n == 0 { "::1" } else { "127.0.0.1" }
-        for (name, address) in socket_addresses(family, port_now) {
-            match move (try std.sys.Net.listen(address, std.sys.ListenOptions { backlog: 1024 })) {
-                .Ok(listener) => {
-                    let got: u16 = std.sys.Net.local_port(listener) ?? port_now
-                    if !any {
-                        shown_ip = name.clone()
-                        shown_port = got
-                        any = true
-                        if ephemeral { port_now = got }
-                    }
-                    match move slot.try_send(move listener) {
-                        .Ok(_) => {},
-                        .Err(unsent) => close_unsent(move unsent),
-                    }
-                },
-                .Err(e) => {
-                    if family_missing(e.kind) {
-                        if !any { why = BindError.Listen { host: settled.host.clone(), port: settled.port, source: e } }
-                    } else {
-                        let clash: bool = port_taken(e.kind)
-                        close_listeners(move slot)
-                        let why: BindError = BindError.Listen { host: settled.host.clone(), port: settled.port, source: e }
-                        if clash && ephemeral { return .Clash { why } }
-                        return .Stop { why }
-                    }
-                },
-            }
-            break
+    let port: u16 = settled.port
+    for ip in ["::1", "127.0.0.1"] {
+        let address: std.sys.SocketAddr = if ip == "::1" { std.sys.SocketAddr.localhost_v6(port) } else { std.sys.SocketAddr.localhost(port) }
+        match move (try std.sys.Net.listen(address, std.sys.ListenOptions { backlog: 1024 })) {
+            .Ok(listener) => {
+                if shown_ip.is_empty() {
+                    shown_ip = ip.clone()
+                    port = std.sys.Net.local_port(listener) ?? port
+                }
+                match move slot.try_send(move listener) {
+                    .Ok(_) => {},
+                    .Err(unsent) => close_unsent(move unsent),
+                }
+            },
+            .Err(e) => {
+                let (missing, taken) = (family_missing(e.kind), port_taken(e.kind))
+                why = BindError.Listen { host: settled.host.clone(), port: settled.port, source: e }
+                if missing { continue }
+                close_listeners(move slot)
+                if ephemeral && taken { return .Clash { why } }
+                return .Stop { why }
+            },
         }
     }
-    if !any {
+    if shown_ip.is_empty() {
         close_listeners(move slot)
         return .Stop { why }
     }
-    .Ready { listener: slot, ip: shown_ip, port: shown_port }
+    .Ready { listener: slot, ip: shown_ip, port }
 }
 
 /// The port actually bound.
@@ -196,38 +183,15 @@ pub fn Server.close(move s: Server) needs { std.sys.Net } {
 /// once all have ended. When every place is taken, a new connection gets the place of the one that
 /// has gone longest without sending a whole request; those being answered are left alone, and
 /// if there are no others the answer is 503. To serve in the background, `fork { server.serve() }` (it borrows the
-/// server) and raise [[web.Server.stop_handle]] when done. A server serves once.
+/// server) and raise [[web.Server.stop_handle]] when done. A server that cannot listen on every address it bound raises
+/// it itself and returns. A server serves once.
 pub fn Server.serve(s: Server)
 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks, web.Handler } {
-    let taken = s.listener.try_recv()
-    let first: Option<std.os.Fd> = match move taken {
-        .Ok(fd) => .Some(move fd),
-        .Err(_) => .None,
-    }
-    let taken = s.listener.try_recv()
-    let second: Option<std.os.Fd> = match move taken {
-        .Ok(fd) => .Some(move fd),
-        .Err(_) => .None,
-    }
-    if first is .None && second is .None {
-        if move first is .Some(fd) { std.sys.Net.close_quiet(move fd) }
-        if move second is .Some(fd) { std.sys.Net.close_quiet(move fd) }
-        return
-    }
-    let opened = try std.sys.Poll.open()
-    let .Ok(poller) = move opened else {
-        if move first is .Some(fd) { std.sys.Net.close_quiet(move fd) }
-        if move second is .Some(fd) { std.sys.Net.close_quiet(move fd) }
-        return
-    }
-    // Two listeners share one wait. `localhost` is `::1` and `127.0.0.1`; either may be absent.
-    let first = arm_listener(mut poller, move first, 1)
-    let second = arm_listener(mut poller, move second, 3)
-    if first is .None && second is .None {
-        let p = poller
-        std.sys.Poll.close(mut p) ?? ()
-        if move first is .Some(fd) { std.sys.Net.close_quiet(move fd) }
-        if move second is .Some(fd) { std.sys.Net.close_quiet(move fd) }
+    let ears = Vec.new_linear<std.os.Fd>()
+    while move s.listener.try_recv() is .Ok(fd) { ears.push_linear(move fd) }
+    let .Ok(poller) = move (try watch(ears)) else {
+        close_ears(move ears)
+        s.stop.stop()
         return
     }
     let bell: u64 = 0
@@ -246,68 +210,37 @@ needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks, web.Handler }
         let crowd = Crowd.new()
         let busy_since: u64 = 0
         let doorman = fork { turn_away(refused) }
-        // `Poll` is level-triggered unless a registration asks for `InterestFlag.Edge`
-        // (`EPOLLET` / `EV_CLEAR`). One accept per ready listener, then wait again: a queue that
-        // remains is reported on the next turn. Draining one listener would sit in `has_room` and
-        // `waiting.send` while the other stack starved. Which listener goes first swaps each turn.
+        // A connection may have to wait for a place, so each listener has one accepted at a time and they take turns at
+        // going first: a crowd on `127.0.0.1` does not hold up `::1`. The next wait reports those still in a queue.
         let turn: u64 = 0
         while !s.stop.is_stopped() && !std.tasks.scope_cancelled() {
             let events: Vec<std.sys.PollEvent> = []
-            let waited = try std.sys.Poll.wait(mut poller, mut events, .Some(slice * 1000000))
-            let trouble: bool = waited is .Err(_)
-            // Both listeners, here in the scope: a helper is not allowed to `fork`.
-            for n in 0..2 {
-                let lead: bool = (turn + n) % 2 == 0
-                if lead {
-                    if first is .Some(ear) {
-                        match move (try std.sys.Net.accept_nonblocking(ear)) {
-                            .Ok(fd) => {
-                                if !s.has_room(open, seats, crowd, mut busy_since) {
-                                    match move refused.try_send(move fd) {
-                                        .Ok(_) => {},
-                                        .Err(unsent) => close_unsent(move unsent),
-                                    }
-                                } else {
-                                    let now: u64 = open.fetch_add(1, std.sync.Ordering.SeqCst) + 1
-                                    if now > workers.len() && workers.len() < s.config.max_connections {
-                                        let seat = Seat.new(crowd)
-                                        seats.push_linear(seat.share())
-                                        if move places.send(move seat) is .Err(unsent) { release_unsent(move unsent) }
-                                        workers.push_linear(fork { worker(waiting, open, places, s.config, s.stop) })
-                                    }
-                                    match move waiting.send(move fd) {
-                                        .Ok(_) => {},
-                                        .Err(unsent) => close_unsent(move unsent),
-                                    }
-                                }
-                            },
-                            .Err(e) => { if !(e.kind is .WouldBlock) { trouble = true } },
-                        }
-                    }
-                } else if second is .Some(ear) {
-                    match move (try std.sys.Net.accept_nonblocking(ear)) {
-                        .Ok(fd) => {
-                            if !s.has_room(open, seats, crowd, mut busy_since) {
-                                match move refused.try_send(move fd) {
-                                    .Ok(_) => {},
-                                    .Err(unsent) => close_unsent(move unsent),
-                                }
-                            } else {
-                                let now: u64 = open.fetch_add(1, std.sync.Ordering.SeqCst) + 1
-                                if now > workers.len() && workers.len() < s.config.max_connections {
-                                    let seat = Seat.new(crowd)
-                                    seats.push_linear(seat.share())
-                                    if move places.send(move seat) is .Err(unsent) { release_unsent(move unsent) }
-                                    workers.push_linear(fork { worker(waiting, open, places, s.config, s.stop) })
-                                }
-                                match move waiting.send(move fd) {
-                                    .Ok(_) => {},
-                                    .Err(unsent) => close_unsent(move unsent),
-                                }
+            let trouble: bool = (try std.sys.Poll.wait(mut poller, mut events, .Some(slice * 1000000))) is .Err(_)
+            for n in 0..ears.len_linear() {
+                match move (try std.sys.Net.accept_nonblocking(ears[(turn + n) % ears.len_linear()])) {
+                    .Ok(fd) => {
+                        if !s.has_room(open, seats, crowd, mut busy_since) {
+                            // Past the doorman's queue, the connection is just dropped.
+                            match move refused.try_send(move fd) {
+                                .Ok(_) => {},
+                                .Err(unsent) => close_unsent(move unsent),
                             }
-                        },
-                        .Err(e) => { if !(e.kind is .WouldBlock) { trouble = true } },
-                    }
+                            continue
+                        }
+                        let now: u64 = open.fetch_add(1, std.sync.Ordering.SeqCst) + 1
+                        // A task per open connection, so none waits behind another.
+                        if now > workers.len() && workers.len() < s.config.max_connections {
+                            let seat = Seat.new(crowd)
+                            seats.push_linear(seat.share())
+                            if move places.send(move seat) is .Err(unsent) { release_unsent(move unsent) }
+                            workers.push_linear(fork { worker(waiting, open, places, s.config, s.stop) })
+                        }
+                        match move waiting.send(move fd) {
+                            .Ok(_) => {},
+                            .Err(unsent) => close_unsent(move unsent),
+                        }
+                    },
+                    .Err(e) => { if !(e.kind is .WouldBlock) { trouble = true } },
                 }
             }
             turn += 1
@@ -318,10 +251,8 @@ needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks, web.Handler }
         }
         s.stop.stop()
         if bell != 0 { s.stop.unhang(bell) }
-        let p = poller
-        std.sys.Poll.close(mut p) ?? ()
-        if move first is .Some(fd) { std.sys.Net.close_quiet(move fd) }
-        if move second is .Some(fd) { std.sys.Net.close_quiet(move fd) }
+        std.sys.Poll.close(mut poller) ?? ()
+        close_ears(move ears)
         std.sync.Channel.close(waiting)
         std.sync.Channel.close(refused)
         std.tasks.Task.cancel(move doorman)
@@ -345,21 +276,24 @@ needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks, web.Handler }
 /// How long the acceptor waits at a time; a connection and the stop end it.
 priv const ACCEPT_WAIT_MS: u64 = 60000
 
-/// Watches `ear` for connections. `.None`, and the socket closed, when it cannot be watched.
-priv fn arm_listener(mut poller: std.sys.Poller, move ear: Option<std.os.Fd>, token: u64) -> Option<std.os.Fd> needs { std.sys.Net, std.sys.Poll } {
-    let .Some(fd) = move ear else { return .None }
+/// Waits for the connections of all `ears` at once. Fails when one of them cannot be watched: it would take connections
+/// that nobody answers.
+priv fn watch(ears: Vec<std.os.Fd>) -> std.sys.Poller needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
+    let poller = std.sys.Poll.open()?
     let ready: Result<(), std.sys.IoError> = try {
-        std.sys.Net.set_nonblocking(fd, true)?
-        std.sys.Poll.register_fd(mut poller, fd.borrow(), std.sys.Token { raw: token }, std.sys.Interest.of(.Readable))?
+        for i in 0..ears.len_linear() {
+            std.sys.Net.set_nonblocking(ears[i], true)?
+            std.sys.Poll.register_fd(mut poller, ears[i].borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
+        }
     }
-    if ready is .Err(_) {
-        std.sys.Net.close_quiet(move fd)
-        return .None
+    if ready is .Err(e) {
+        std.sys.Poll.close(mut poller) ?? ()
+        fail e
     }
-    .Some(move fd)
+    poller
 }
 
-
+priv fn close_ears(move ears: Vec<std.os.Fd>) needs { std.sys.Net } { Vec.drain_with(move ears, { move fd => std.sys.Net.close_quiet(move fd) }) }
 
 /// How long a new connection waits for one of the others to count as slow.
 priv const ROOM_WAIT_MS: u64 = 1500

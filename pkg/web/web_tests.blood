@@ -309,7 +309,7 @@ priv fn stack_up(ip: str) -> bool needs { std.sys.Net } {
     }
 }
 
-/// Sends `raw` and reads until `marker`, or until `ms` passes, so a server that never accepts fails the test.
+/// Sends `raw` and reads until `marker`, for two seconds at most, so a server that never accepts fails the test.
 priv fn talk_on(addr: std.sys.SocketAddr, raw: str, marker: str) -> str needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let fd: std.os.Fd = std.sys.Net.connect(addr, .None)?
     let sent: Result<(), std.sys.IoError> = try send_text(fd, raw)
@@ -1060,50 +1060,104 @@ priv fn half_port(occupy_v6: bool) -> str needs { std.sys.Net } {
     ""
 }
 
-test "localhost still answers one stack while the other is queued" {
+/// Keeps every request until the server stops, and counts those to `/v4` and to `/v6`.
+priv layer Keeper(v4: std.sync.Shared<std.sync.Atomic<u32>>, v6: std.sync.Shared<std.sync.Atomic<u32>>): web.Handler needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } {
+    fn body_limit(request: web.Request) -> u64 { web.DEFAULT_BODY_LIMIT }
+
+    fn handle(request: web.Request, mut exchange: web.Exchange) {
+        if request.path == "/v6" { count_one(v6) } else { count_one(v4) }
+        let _ = exchange.pause(600000)
+    }
+}
+
+priv fn connect_and_keep(fds: std.sync.Channel<std.os.Fd>, addr: std.sys.SocketAddr, request: str) needs { std.sys.Net } fails { std.sys.IoError } {
+    let fd: std.os.Fd = std.sys.Net.connect(addr, .None)?
+    let sent: Result<(), std.sys.IoError> = try send_text(fd, request)
+    keep(fds, move fd)
+    if sent is .Err(e) { fail e }
+}
+
+test "localhost takes connections from both stacks in turns" {
+    provide { std.sys.Net.Live, std.sys.Poll.Live, std.sys.Clock.Live, std.tasks.PoolTasks } {
+        if !stack_up("127.0.0.1") || !stack_up("::1") { return }
+        let v4 = std.sync.Shared.new_atomic<u32>(0)
+        let v6 = std.sync.Shared.new_atomic<u32>(0)
+        let fds: std.sync.Channel<std.os.Fd> = std.sync.Channel.new(0)
+        let config: Config = Config.new(0)
+        config.host = "localhost"
+        config.max_connections = 8
+        let server: Server = bound(config)
+        let port: u16 = server.port()
+        let stop: Stop = server.stop_handle()
+        // Either queue alone could take all eight places, and both are full before the first connection is accepted.
+        let failure: str = try {
+            for _ in 0..8 { connect_and_keep(fds, std.sys.SocketAddr.localhost(port), "GET /v4 HTTP/1.1\r\n\r\n")? }
+            for _ in 0..8 { connect_and_keep(fds, std.sys.SocketAddr.localhost_v6(port), "GET /v6 HTTP/1.1\r\n\r\n")? }
+            ""
+        } catch {
+            e => "${e}",
+        }
+        assert failure == ""
+        provide { web.Handler = Keeper(v4, v6) } {
+            scope {
+                let running = fork { server.serve() }
+                // No request ends, so once the places are taken the counts stay as they are.
+                for _ in 0..1000 {
+                    if seen(v4) + seen(v6) >= 8 { break }
+                    let _ = try std.tasks.sleep(std.time.millis(10))
+                }
+                let (from_v4, from_v6) = (seen(v4), seen(v6))
+                stop.stop()
+                std.tasks.Task.join_ok(move running)
+                assert from_v4 + from_v6 == 8
+                // Four each. On a machine that stands still for a moment, a connection whose request was not read in time
+                // may lose its place to the next one; a queue emptied before the other is looked at leaves the other none.
+                assert from_v4 >= 2 && from_v6 >= 2
+            }
+        }
+        std.sync.Channel.close_drain(move fds) { move fd => std.sys.Net.close_quiet(move fd) }
+        stop.release()
+        server.close()
+        std.sync.Shared.release_atomic(move v4)
+        std.sync.Shared.release_atomic(move v6)
+    }
+}
+
+/// Watches one descriptor and no more, like a system that has run out of room.
+priv layer OneWatched(asked: std.sync.Shared<std.sync.Atomic<u32>>): std.sys.Poll needs { std.sys.Poll } {
+    fn register(mut p: std.sys.Poller, fd: i32, token: std.sys.Token, interest: std.sys.Interest) fails { std.sys.IoError } {
+        count_one(asked)
+        if seen(asked) > 1 { fail std.sys.io(.Invalid, "no room") }
+        std.sys.Poll.register(mut p, fd, token, interest)?
+    }
+    ..
+}
+
+test "a server that cannot listen on both stacks ends instead of serving one" {
     provide { std.sys.Net.Live, std.sys.Poll.Live, std.sys.Clock.Live, std.tasks.PoolTasks } {
         if !stack_up("127.0.0.1") || !stack_up("::1") { return }
         let left = std.sync.Shared.new_atomic<u32>(0)
+        let asked = std.sync.Shared.new_atomic<u32>(0)
         let config: Config = Config.new(0)
         config.host = "localhost"
-        config.max_connections = 1
         let server: Server = bound(config)
         let port: u16 = server.port()
         let stop: Stop = server.stop_handle()
         provide { web.Handler = Demo(left) } {
-            scope {
-                let running = fork { server.serve() }
-                let failure: str = try {
-                    let held: std.os.Fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
-                    defer std.sys.Net.close_quiet(move held)
-                    send_text(held, "GET /wait?ms=4000 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")?
-                    let _ = try std.tasks.sleep(std.time.millis(80))
-                    let queued: std.sync.Channel<std.os.Fd> = std.sync.Channel.new(0)
-                    defer std.sync.Channel.close_drain(move queued) { move fd => std.sys.Net.close_quiet(move fd) }
-                    for _ in 0..8 {
-                        let fd: std.os.Fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
-                        let sent: Result<(), std.sys.IoError> = try send_text(fd, "GET /q HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
-                        keep(queued, move fd)
-                        if sent is .Err(e) { fail e }
-                    }
-                    let started: u64 = std.sys.Clock.now()
-                    let reply: str = talk_on(std.sys.SocketAddr.localhost_v6(port), "GET /z HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n", "HTTP/1.1 ")?
-                    let waited: u64 = (std.sys.Clock.now() - started) / 1000000
-                    let line: str = status_line(reply)
-                    assert line == "HTTP/1.1 200 OK" || line == "HTTP/1.1 503 Service Unavailable"
-                    // One full seat costs one busy wait. Eight drained first would cost several.
-                    assert waited < 1200
-                    ""
-                } catch {
-                    e => "${e}",
+            provide { OneWatched(asked) } {
+                scope {
+                    let running = fork { server.serve() }
+                    let ended: bool = stop.wait(5000000000)
+                    stop.stop()
+                    std.tasks.Task.join_ok(move running)
+                    assert ended
                 }
-                stop.stop()
-                std.tasks.Task.join_ok(move running)
-                assert failure == ""
             }
         }
+        assert !connects(std.sys.SocketAddr.localhost(port)) && !connects(std.sys.SocketAddr.localhost_v6(port))
         stop.release()
         server.close()
+        std.sync.Shared.release_atomic(move asked)
         std.sync.Shared.release_atomic(move left)
     }
 }
