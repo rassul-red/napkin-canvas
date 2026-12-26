@@ -109,8 +109,8 @@ pub struct McpServer {
     // The last `agent` and `project` passed explicitly, sticky for the session.
     priv agent: Option<str>
     priv project: Option<str>
-    // The board of the first answer, or of the last `board_use`: every call goes there, whatever the
-    // person has in front. Empty until then, and with a server that has one board only.
+    // The board of the address it was started with, of the first answer, or of the last `board_use`: every
+    // call goes there, whatever the person has in front. Empty until then, and with a server that has one board only.
     priv board: str
 }
 
@@ -129,7 +129,7 @@ pub fn McpServer.with_token(base_url: str, default_agent: Option<str>, token: Op
         client_agent: .None,
         agent: .None,
         project: .None,
-        board: "",
+        board: web.split_query(base_url.trim(), "board").1 ?? "",
     }
 }
 

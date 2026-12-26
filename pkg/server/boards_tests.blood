@@ -77,6 +77,9 @@ priv fn two_boards(h: Harness, s: CanvasServer, other: str) needs { PlayServices
     must(h.on(deck, "agent.claim", "Ada", "{'targetId':'1A'}")?.status == 200, "a claim")?
     let moved = h.on(deck, "board.use", "Ada", "{'board':'Other'}")?
     must(moved.field(BOARD_HEADER) == other && moved.at("board.id") == other, "Ada to go to the other board")?
+    // Or by the address that is copied from a tab.
+    must(h.on(deck, "board.use", "Cleo", "{'board':'http://127.0.0.1:4318/?board=$other'}")?.at("board.id") == other, "the board of an address")?
+    must(h.on(deck, "board.use", "Cleo", "{'board':'$deck'}")?.status == 200, "Cleo back on the deck")?
     let left = h.on(deck, "agents.list", "Cleo", "{}")?.text()
     must(!left.contains("\"Ada\""), "Ada to be gone from the deck, not $left")?
     must(h.on(other, "agents.list", "Bob", "{}")?.text().contains("\"Ada\""), "Ada on the other board")?

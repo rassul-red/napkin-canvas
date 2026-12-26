@@ -653,7 +653,7 @@ fn describe(name: str) -> Spec {
         "board_use" => spec(
             "Go to another open board",
             "Work on another open board from now on: every later call of this session goes there. Call it when the person asks you to work on another board, or when yours was closed. Card codes, claims and events belong to a board: you leave the old one and give up what you claimed there. Returns the board.",
-            [("board", id("The board's id from boards_list, or its name or folder."))],
+            [("board", id("The board's id from boards_list, its name or folder, or the address copied from its tab."))],
             ["board"],
         )
         .idempotent()

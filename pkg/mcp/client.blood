@@ -162,7 +162,7 @@ impl std.Show for CanvasClient {
 pub fn CanvasClient.new(base_url: str) -> CanvasClient { CanvasClient.with_token(base_url, .None) }
 
 pub fn CanvasClient.with_token(base_url: str, token: Option<str>) -> CanvasClient {
-    let trimmed = base_url.trim()
+    let trimmed = web.split_query(base_url.trim(), "board").0
     let end = trimmed.len()
     while end > 0 && trimmed.byte(end - 1) == '/' { end -= 1 }
     let base = if end == 0 { DEFAULT_CANVAS_URL.clone() } else { trimmed[0..end].clone() }
@@ -214,7 +214,12 @@ priv fn perform(c: CanvasClient, board: str, op: str, project: str, agent: Optio
         }
         headers.push((ascii_lower(AGENT_HEADER), name.clone()))
     }
-    if !board.is_empty() { headers.push((BOARD_HEADER.clone(), board.clone())) }
+    if !board.is_empty() {
+        if !is_header_value(board) {
+            fail McpError.InvalidParams("the board `$board` in the server address cannot be sent in an HTTP header: use the address from the menu of its tab")
+        }
+        headers.push((BOARD_HEADER.clone(), board.clone()))
+    }
     let request = Request {
         url: c.endpoint(op, project),
         base_url: c.base_url(),

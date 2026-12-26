@@ -16,7 +16,7 @@ pub const BOARD_HEADER: str = "x-canvas-board"
 priv const CLOSED_REMEMBERED: u64 = 64
 
 /// What to do about a board that is not there.
-priv const FIND_ANOTHER: str = "Your work is on disk. Call boards_list to see which boards are open and board_use to go on on one of them, or ask the person to open this one again: then the same call works."
+priv const FIND_ANOTHER: str = "Call boards_list to see which boards are open and board_use to go on on one of them, or ask the person to open this one again: then the same call works."
 
 priv struct BoardTable {
     open: Vec<AppState>
@@ -193,10 +193,12 @@ priv fn Boards.all(b: Boards) -> Vec<AppState> {
 
 // ----- whose board ------------------------------------------------------------------------
 
-/// The board `said` names by its id, its folder or its name; the one in front when nothing is said.
+/// The board `said` names by its id, its folder, its name or its address; the one in front when nothing is said.
 /// The caller releases it.
 fn Boards.pick(b: Boards, said: Option<str>) -> AppState fails { ServerError } {
     let asked = filled(said) ?? ""
+    // The address copied from a tab names its board.
+    if asked.contains("://") && web.split_query(asked, "board").1 is .Some(id) { asked = id }
     let found = std.sync.Shared.with_mutex(b.table) { mut t => board_in(t, asked) }
     if move found is .Some(state) { return move state }
     fail b.missing(asked)
@@ -236,7 +238,7 @@ priv fn Boards.missing(b: Boards, asked: str) -> ServerError {
 }
 
 /// What is said to whoever works on a board that is closed.
-fn closed_board(name: str) -> ServerError { ServerError.gone("The board ${debug_str(name)} was closed in Napkin Canvas. $FIND_ANOTHER") }
+fn closed_board(name: str) -> ServerError { ServerError.gone("The board ${debug_str(name)} was closed in Napkin Canvas. Your work is on disk. $FIND_ANOTHER") }
 
 // ----- operations -------------------------------------------------------------------------
 

@@ -44,6 +44,13 @@ test "a request head is split into method, path, query and fields" {
     assert parsed("HEAD / HTTP/1.1\r\n\r\n").is_method("GET")
 }
 
+test "the address of a tab is a server and a board" {
+    assert split_query("http://127.0.0.1:4318/?board=4f2a", "board") == ("http://127.0.0.1:4318/", .Some("4f2a"))
+    assert split_query("http://127.0.0.1:4318?a=1&board=My+deck%21#top", "board") == ("http://127.0.0.1:4318", .Some("My deck!"))
+    for plain in ["http://127.0.0.1:4318", "", "4f2a"] { assert split_query(plain, "board") == (plain.clone(), .None) }
+    assert split_query("http://x/?", "board") == ("http://x/", .None)
+}
+
 test "malformed heads and framings are refused with a status" {
     assert refusal("GET / HTTP/1.1\r\n\r\n") == 0
     assert refusal("GET\r\n\r\n") == 400
