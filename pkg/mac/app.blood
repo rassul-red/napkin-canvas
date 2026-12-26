@@ -312,7 +312,7 @@ fn open_window(config: WindowConfig) needs { Sys } fails { Error } {
     Kit.send_bool(window, sel(c"setReleasedWhenClosed:"), false)
     Kit.send_bool(window, sel(c"setRestorable:"), false)
     Kit.send_obj(window, sel(c"setTitle:"), ns(config.title))
-    Kit.send_bool(window, sel(c"setAcceptsMouseMovedEvents:"), true)
+    Kit.send_bool(window, sel(c"setAcceptsMouseMovedEvents:"), !config.ignore_mouse)
     if config.own_title_bar {
         let (hidden, no_separator): (i64, i64) = (1, 1)
         Kit.send_bool(window, sel(c"setTitlebarAppearsTransparent:"), true)
@@ -351,7 +351,7 @@ fn open_window(config: WindowConfig) needs { Sys } fails { Error } {
     Kit.send_real(layer, sel(c"setContentsScale:"), Real { it: Kit.real_of(window, sel(c"backingScaleFactor")).it })
     with_shell { s => s.layer = .Some(layer) }
 
-    let view = keep(move new_view(content))
+    let view = keep(move new_view(content, !config.ignore_mouse))
     let (width_sizable, height_sizable): (u64, u64) = (2, 16)
     Kit.send_u64(view, sel(c"setAutoresizingMask:"), width_sizable | height_sizable)
     let pixels = Kit.rect_of_rect(window, sel(c"convertRectToBacking:"), content).size

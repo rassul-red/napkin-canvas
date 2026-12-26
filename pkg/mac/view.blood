@@ -144,13 +144,15 @@ fn view_class() -> Obj needs { Sys } {
     c
 }
 
-/// The layer has to be in the state by now: the view takes it when told that it wants one.
-fn new_view(frame: Rect) -> Owned needs { Sys } {
+/// The layer has to be in the state by now: the view takes it when told that it wants one. It hears
+/// where the pointer is if it `tracks` it, whatever is in front of the window.
+fn new_view(frame: Rect, tracks: bool) -> Owned needs { Sys } {
     let owned = Kit.own_rect(Kit.get(view_class(), sel(c"alloc")), sel(c"initWithFrame:"), frame)
     let view = Obj { raw: owned.raw }
     Kit.send_bool(view, sel(c"setWantsLayer:"), true)
     let redraw_during_resize: i64 = 2
     Kit.send_i64(view, sel(c"setLayerContentsRedrawPolicy:"), redraw_during_resize)
+    if !tracks { return owned }
     let (entered_and_exited, moved, always, in_visible_rect): (u64, u64, u64, u64) = (0x01, 0x02, 0x80, 0x200)
     let nowhere = Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 0.0, height: 0.0 } }
     let area = Kit.init_tracking_area(
