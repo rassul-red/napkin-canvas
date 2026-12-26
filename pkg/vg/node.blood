@@ -332,7 +332,7 @@ priv fn show_used(mut c: gfx.Canvas, x: Cx, id: u32, y: Cx, at: u32, st: css.Svg
     }
     let tag = tag_of(y, at)
     if tag == "symbol" || tag == "svg" {
-        if style_of(y, at).outside is .None && tag == "svg" { return }
+        if style_of(y, at).outside is .None { return }
         let inner = inherit(y, at, st, mut env)
         env.use_w = geometry(x, id, "width", .X, e)
         env.use_h = geometry(x, id, "height", .Y, e)

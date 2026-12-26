@@ -66,6 +66,8 @@ struct Face {
     font: sk.Font
     ascent: f32
     descent: f32
+    /// How far the letters' baseline is below that of the line, in vertical text.
+    low: f32
 }
 
 struct Words {
@@ -238,13 +240,14 @@ priv fn baseline_of(x: Cx, w: Words, at: u32, k: Face) -> f32 needs { sk.Lib } {
     let part: view Part = w.parts[at.to_u64()]
     let own = part.st.alignment_baseline
     let which: str = if own == "auto" || own == "baseline" { dominant(x, w, at) } else { own.clone() }
+    let (up, down) = (k.ascent + k.low, k.descent - k.low)
     match which {
         "middle" => txt.font_metrics(k.font).x_height / 2.0
-        "central" => (k.ascent - k.descent) / 2.0
-        "hanging" => k.ascent * 0.8
-        "mathematical" => k.ascent * 0.5
-        "text-before-edge" | "before-edge" => k.ascent
-        "text-after-edge" | "after-edge" | "ideographic" => - k.descent
+        "central" => (up - down) / 2.0
+        "hanging" => up * 0.8
+        "mathematical" => up * 0.5
+        "text-before-edge" | "before-edge" => up
+        "text-after-edge" | "after-edge" | "ideographic" => - down
         "auto" => NAN
         _ => 0.0
     }
@@ -275,7 +278,7 @@ priv fn face_index(mut w: Words, r: txt.Run, font: sk.Font, scale: f32, mut f: t
     }
     // From the letters' own baseline, which in a vertical line is not the line's.
     let (up, down) = if w.way == 0.0 { txt.scaled_heights(mut f, r, scale) } else { (r.ascent - r.y, r.descent + r.y) }
-    w.fonts.push(Face { font, ascent: up, descent: down })
+    w.fonts.push(Face { font, ascent: up, descent: down, low: if w.way == 0.0 { 0.0 } else { r.y } })
     (w.fonts.len() - 1).to_u32()
 }
 
