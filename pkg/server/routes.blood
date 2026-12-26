@@ -147,7 +147,7 @@ priv fn asset(kind: str, body: str, policy: str) -> web.Response {
 }
 
 /// What `/health` says; the same number as `napkin --version`.
-pub const VERSION: str = "0.2.2"
+pub const VERSION: str = "0.3.0"
 
 priv fn health(config: ServerConfig) -> web.Response {
     let o = Obj.new()

@@ -210,7 +210,7 @@ Read these numbers with care:
 
 Napkin Canvas is written in [Blood](https://blood-lang.org), from the HTML parser to the PDF writer. There is no browser engine in it and no JavaScript engine. The app is one file of 14 MB.
 
-The program has about 164,000 lines in 30 packages, and 956 tests. Agents wrote it under my direction. From the first commit of the rewrite (`7a78315`, 23 December 2026) to the finished code (`647dc91`) it took 36 hours and 42 minutes, and fixes have followed since.
+The program has about 164,000 lines in 30 packages, and 1,011 tests. Agents wrote it under my direction. From the first commit of the rewrite (`7a78315`, 23 December 2026) to the finished code (`647dc91`) it took 36 hours and 42 minutes, and fixes have followed since.
 
 The Rust version, under the tag `rust-last`, used libraries by others for the work in this table, above all Blitz for HTML and CSS and Skia for drawing. Now our own folders in [`pkg/`](pkg) do it:
 
@@ -259,7 +259,7 @@ The Rust version is a little faster at changing a text in an open page. It also 
 - **It is not Chrome.** The engine is our own and young. It passes 17,880 of the 18,184 tests (98%) that we count from [Web Platform Tests](https://web-platform-tests.org). [What looks different](docs/DIFFERENCES.md) lists what you can still notice. If a design has to match Chrome exactly, check it in Chrome.
 - **The app is for Macs with Apple Silicon and macOS 15 or later only.** Linux has the commands and the server. Other systems can use the board in a browser.
 - **Apple has not checked the app.** There is no Apple developer account behind it, so it is not notarized. macOS refuses a copy from a browser until you [allow it](#with-the-zip).
-- **It is young.** This is version 0.2. The HTTP API, the tool names and `board.json` can still change. The green window button (full screen) and sleep and wake have not been tried by hand since the rewrite in Blood.
+- **It is young.** This is version 0.3. The HTTP API, the tool names and `board.json` can still change. The green window button (full screen) and sleep and wake have not been tried by hand since the rewrite in Blood.
 - **You need your own coding agent.** The app does not contain one.
 
 ## More to read
