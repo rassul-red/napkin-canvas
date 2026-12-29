@@ -1,5 +1,7 @@
 # Napkin Canvas
 
+[![BloodPkg](https://bloodpkg.org/badge/rassul-red/napkin-canvas.svg)](https://bloodpkg.org/pkg/rassul-red/napkin-canvas/)
+
 Napkin Canvas is an app for the Mac and for Linux that shows you the designs your coding agent makes. The agent writes slides, web pages and app screens as plain HTML files into a folder. The app lays all of them out on one large board and draws a file again each time it is saved. You look, point at what should change, and the agent changes it.
 
 https://github.com/user-attachments/assets/9cd67555-e4d0-4e93-aab5-146fd0f4a53d
