@@ -390,7 +390,8 @@ priv fn page_on_disk(disk: ThumbDiskCache, name: ThumbKey, path: str, viewport: 
     let .Some(record) = disk.get_page(name) else { return false }
     // The page's own file is the first.
     if record.version != PAGE_VERSION || record.files.is_empty() || record.files[0].path != path { return false }
-    for file in record.files { if Stamp.of(file.path) != file { return false } }
+    // The record came with the board, and may name files that the page does not link to.
+    for file in record.files { if !doc.may_open(file.path, path) || Stamp.of(file.path) != file { return false } }
     let key = record.key(path, viewport)
     let .Some(kept) = move disk.get(key) else { return false }
     let (w, h) = (kept.w.to_i32(), kept.h.to_i32())

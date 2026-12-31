@@ -94,6 +94,8 @@ Good to know:
 
 `napkin api OP --fields` prints what a tool takes, for example `napkin api artboard_shot --fields`. It needs no server.
 
+On Windows, `artboard_open`, `show`, `card_add` and `card_update` accept project-relative paths, drive letters (including mapped drives) and files on the same network share as the board. Copy files from other shares into the project folder first.
+
 ## Several agents on one board
 
 Agents do the real work in files, with their own tools. They use the board to see the result, to tell each other what they do, and to be told what to change.

@@ -1131,11 +1131,10 @@ priv fn resolve_local_ref(base: str, reference: str) -> Option<str> {
     while end < rest.len() && rest.byte(end) != '?' && rest.byte(end) != '#' { end += 1 }
     if end == 0 { return .None }
     let decoded: str = percent_decode(cut(rest, 0, end))
-    if is_file_url || is_absolute_path(decoded) {
-        .Some(normalize_path(decoded))
-    } else {
-        .Some(normalize_path(join_path(base, decoded)))
-    }
+    let path: str = normalize_path(if is_file_url || is_absolute_path(decoded) { decoded } else { join_path(base, decoded) })
+    // `/??/UNC/server/share` is a network path to Windows; `//server/share` has lost a slash by now.
+    if (std.os.target() is .Windows) && path.starts_with("/?") { return .None }
+    .Some(path)
 }
 
 /// `scheme:` per RFC 3986 (letter, then letters/digits/`+`/`-`/`.`), at least two characters so

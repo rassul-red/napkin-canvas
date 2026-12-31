@@ -51,6 +51,7 @@ Artboards are standard `.html` files. Saving any linked `.html`, `.css`, `.svg`,
 ```
 
 - **Direct edits or MCP helpers:** Create and edit files with your own tools, or use MCP helpers when convenient:
+  - On Windows, use project-relative paths, a drive letter or the board's own network share for cards and linked assets. Copy files from other shares into the project folder first.
   - `artboard_create` — scaffold a new HTML artboard and place it on the board.
   - `artboard_duplicate` — clone an existing artboard for variants or side-by-side comparisons.
   - `artboard_open` — open or focus an artboard file on the canvas.

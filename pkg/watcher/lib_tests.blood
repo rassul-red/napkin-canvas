@@ -288,6 +288,18 @@ test "linked assets cover HTML and CSS references" {
     ]
 }
 
+test "on Windows no linked asset is on a server" {
+    if std.os.target() is .Windows {
+        for link in ["/%3F%3F/UNC/server/share/x.css", "file:///%3F%3F/UNC/server/share/x.css", "file:///%3F%3F%5CUNC%5Cserver/share/x.css"] {
+            assert extract_linked_assets("C:/deck/a.html", "<link rel=stylesheet href=\"$link\">").is_empty()
+        }
+        for link in ["file:////server/share/x.css", "file:///%5C%5Cserver/share/x.css", "////server/share/x.css", "\\\\server\\share\\x.css"] {
+            for path in extract_linked_assets("C:/deck/a.html", "<link rel=stylesheet href=\"$link\">") { assert !path.starts_with("//") }
+        }
+        assert extract_linked_assets("C:/deck/a.html", "<link rel=stylesheet href=\"b.css\">") == ["C:/deck/b.css"]
+    }
+}
+
 test "malformed markup is scanned without trapping" {
     for html in [
         "<",

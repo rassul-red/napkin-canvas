@@ -291,10 +291,11 @@ priv fn asked_scale(request: web.Request) -> f32 fails { ServerError } {
 
 /// The file a picture card shows, wherever it is on this machine. Of a card, not a path, so only what somebody put
 /// on the board can be asked for.
-priv fn picture_of(card: model.Card) -> web.Response needs { std.sys.Fs } fails { ServerError } {
+priv fn picture_of(card: model.Card, folder: str) -> web.Response needs { std.sys.Fs } fails { ServerError } {
     let said = card.image ?? ""
     let missing = ServerError.not_found("The picture of ${card.code ?? card.id} is not on this machine")
     if is_url(said) || !is_image(said) { fail missing }
+    if !doc.may_open(said, folder) { fail elsewhere(said) }
     let path = real_path(said) catch { _ => fail missing }
     if !is_image(path) || !is_file(path) { fail missing }
     file_response(path, move missing)?
@@ -307,7 +308,7 @@ needs { std.sys.Fs } fails { ServerError } {
     let project = checked_name(said)?
     let scale = asked_scale(request)?
     let card = card_named(state.board(project)?, card_id)?
-    if card.kind is .Image { return picture_of(card)? }
+    if card.kind is .Image { return picture_of(card, state.board_folder(project))? }
     let source = source_of(card, state.board_folder(project))?
     let shot = state.worker.shot(source.page, .None, scale, live)?
     let etag = "\"${shot.revision}-${std.f32.to_bits(scale)}\""

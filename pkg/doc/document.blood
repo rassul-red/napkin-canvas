@@ -105,28 +105,30 @@ needs { sk.Lib, std.sys.Fs } fails { HtmlError } {
 pub fn ArtboardDoc.from_html(mut e: Engine, move html: str, base_dir: Option<str>, viewport: [u32; 2], scale: f32) -> ArtboardDoc
 needs { sk.Lib, std.sys.Fs } fails { HtmlError } {
     validate_viewport(viewport, scale)?
-    let base = ""
+    let folder = ""
     if base_dir is .Some(dir) {
-        let real = canonicalize(dir)?
-        if !is_absolute_path(real) { fail HtmlError.InvalidBasePath(real) }
-        base = url_of_path(real)
-        if !base.ends_with("/") { base.push("/") }
+        folder = canonicalize(dir)?
+        if !is_absolute_path(folder) { fail HtmlError.InvalidBasePath(folder) }
     }
     let revision = content_revision(html)
-    ArtboardDoc.build(mut e, .None, move html, move revision, move base, viewport, scale)
+    ArtboardDoc.build(mut e, .None, move html, move revision, move folder, viewport, scale)
 }
 
 priv fn from_canonical(mut e: Engine, move path: str, move html: str, move revision: str, viewport: [u32; 2], scale: f32) -> ArtboardDoc
 needs { sk.Lib, std.sys.Fs } fails { HtmlError } {
     if !is_absolute_path(path) { fail HtmlError.InvalidBasePath(path) }
-    let base = url_of_path(path)
-    ArtboardDoc.build(mut e, .Some(path), move html, move revision, move base, viewport, scale)
+    ArtboardDoc.build(mut e, .Some(path), move html, move revision, "", viewport, scale)
 }
 
-fn ArtboardDoc.build(mut e: Engine, move path: Option<str>, move html: str, move revision: str, move base: str, viewport: [u32; 2], scale: f32) -> ArtboardDoc
+fn ArtboardDoc.build(mut e: Engine, move path: Option<str>, move html: str, move revision: str, move base_dir: str, viewport: [u32; 2], scale: f32) -> ArtboardDoc
 needs { sk.Lib, std.sys.Fs } {
+    // A <base> element changes relative URLs, never the file or directory the caller opened.
+    let from = path.clone() ?? base_dir
+    let base = if from == "" { "" } else { url_of_path(from) }
+    if path.is_none() && base != "" && !base.ends_with("/") { base.push("/") }
     let d = ArtboardDoc.blank(mut e, dom.parse(html), base, viewport, scale)
-    d.folder = e.folder_for(path, base)
+    d.folder = e.folder_for(path, from)
+    d.net.from = from
     d.path = path
     d.source_map = src.SourceMap.parse(html)
     d.html = html
@@ -191,7 +193,7 @@ priv fn free_images(a: Vec<sk.Image>) needs { sk.Lib } { for i in a { i.free() }
 /// Builds the document again from `html`, reading linked stylesheets and assets from disk.
 pub fn ArtboardDoc.reload_html(mut d: ArtboardDoc, mut e: Engine, move html: str) needs { sk.Lib, std.sys.Fs } {
     let revision = content_revision(html)
-    let fresh = ArtboardDoc.build(mut e, d.path.clone(), move html, move revision, d.base.clone(), d.viewport, d.scale)
+    let fresh = ArtboardDoc.build(mut e, d.path.clone(), move html, move revision, d.net.from.clone(), d.viewport, d.scale)
     d.free_all()
     d = move fresh
 }

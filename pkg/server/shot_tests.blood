@@ -67,6 +67,19 @@ fn play_diagnostics(h: Harness) needs { PlayServices } fails { Trouble } {
     assert h.ok("artboard.tree", "", "{'cardId':'$id','maxDepth':0}")?.at("tree").lines().len() == 1
 }
 
+test "on Windows a card has the server open nothing on another computer" {
+    if std.os.target() is .Windows {
+        provide { std.sys.Host } {
+            for path in ["//server/share/x.svg", "\\\\server\\share\\x.svg", "/??/UNC/server/share/x.svg", "//?/C:/../UNC/server/share/x.svg"] {
+                let page = model.Card { id: "a", kind: .Artboard, x: 0.0, y: 0.0, w: 9.0, h: 9.0, html_path: .Some(path.clone()) }
+                let picture = model.Card { id: "b", kind: .Image, x: 0.0, y: 0.0, w: 9.0, h: 9.0, image: .Some(path.clone()) }
+                assert (try source_of(page, "C:/board")) is .Err(why) && why.message.contains("another computer")
+                assert (try picture_of(picture, "C:/board")) is .Err(why) && why.message.contains("another computer")
+            }
+        }
+    }
+}
+
 test "pictures and PDFs over GET" {
     provide { sk.Lib, Machine } { assert with_deck(.Downloads) == "" }
 }
@@ -99,6 +112,8 @@ fn play_downloads(h: Harness) needs { PlayServices } fails { Trouble } {
     assert std.text.from_utf8_lossy(own.body) == red
     std.sys.Fs.remove("${h.workspace}/рис 1.svg") ?? ()
     assert h.get("/render/deck/$picture")?.status == 404
+    // Asking for it would already sign in to that server.
+    if std.os.target() is .Windows { assert h.status("card.add", "{'kind':'image','image':'//server/share/x.svg'}")? == 400 }
 
     let deck = h.get("/export/deck/deck.pdf")?
     assert deck.status == 200

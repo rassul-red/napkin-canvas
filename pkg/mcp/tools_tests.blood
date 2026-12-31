@@ -95,6 +95,13 @@ test "tools_list_is_valid" {
         assert description.contains("overflows")
         assert description.contains("netFailures")
     }
+    for (name, field) in [
+        ("artboard_open", "path"), ("show", "items.items.properties.path"),
+        ("card_add", "htmlPath"), ("card_add", "image"), ("card_update", "htmlPath"), ("card_update", "image"),
+    ] {
+        let description = str_at(find_tool(tools, name), "inputSchema.properties.$field.description")
+        assert description.contains("network share")
+    }
     assert tool_to_op("selection_set") is .None
     assert tool_to_op("video_ingest") is .None
     assert tool_to_op("") is .None

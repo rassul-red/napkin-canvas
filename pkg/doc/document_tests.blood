@@ -98,6 +98,43 @@ test "files next to the page load, imports too, and the network does not" {
     }
 }
 
+test "in-memory HTML keeps the supplied directory when a base element changes" {
+    provide { sk.Lib, std.sys.Host } {
+        std.r#test.with_temp_dir("doc-base", { dir: str =>
+            let root = clean_path(std.sys.Fs.resolve(dir)?)
+            std.sys.Fs.make_dir_all("$root/other")?
+            std.sys.write_text("$root/base.css", ".a { width: 33px }")?
+            std.sys.write_text("$root/kid.html", "<p>kid")?
+            let e = Engine.new()
+            let d = ArtboardDoc.from_html(mut e, "<base href='other/'>", .Some(root.clone()), [800, 600], 1.0)?
+            assert d.net.from == root && d.folder == root
+            d.reload_html(mut e, "<link rel=stylesheet href='base.css'><div class=a></div><iframe src='kid.html'></iframe>")
+            assert d.net.from == root && d.folder == root
+            assert box_of(d, "a").w == 33.0 && d.frames.len() == 1
+            assert d.net_failures().is_empty()
+            d.free()
+            e.free()
+        })?
+    }
+}
+
+test "a directory on a Windows share gives in-memory pages the same access as files" {
+    if std.os.target() is .Windows {
+        provide { sk.Lib, std.sys.Host } {
+            let e = Engine.new()
+            let root = "//server/share/deck"
+            let d = ArtboardDoc.build(mut e, .None, "<base href='other/'>", "", root.clone(), [800, 600], 1.0)
+            assert d.folder == root
+            assert d.net.path_of(resolve_url(d.base, "a.css") ?? "") == .Some("$root/other/a.css")
+            d.reload_html(mut e, "<p>new")
+            assert d.net.path_of(resolve_url(d.base, "a.css") ?? "") == .Some("$root/a.css")
+            assert d.net.path_of("file:////server/other/a.css").is_none()
+            d.free()
+            e.free()
+        }
+    }
+}
+
 test "documents share the decoded pixels of an image" {
     provide { sk.Lib, std.sys.Host } {
         let html = "<!doctype html><html><body><img class=\"pic\" src=\"data:image/png;base64,$DOT\"><div class=\"bg\" style=\"background-image: url(data:image/png;base64,$DOT); width: 9px; height: 9px\"></div></body></html>"

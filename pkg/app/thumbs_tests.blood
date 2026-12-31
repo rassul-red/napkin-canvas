@@ -69,6 +69,29 @@ test "a photo's thumbnail is kept as a small JPEG" {
     }
 }
 
+test "a cached page cannot name files outside the allowed drives and share" {
+    if std.os.target() is .Windows {
+        provide { std.sys.Host } {
+            let temp = std.test.TempDir.new()?
+            defer std.test.TempDir.close_quiet(move temp)
+            let cache = ThumbDiskCache.new(temp.path())
+            let page = "${doc.clean_path(std.sys.Fs.resolve(temp.path())?)}/a.html"
+            std.sys.write_text(page, "<p>hello")?
+            let viewport: [u32; 2] = [32, 32]
+            let name = ThumbKey.for_page(page, viewport)
+            let record = PageRecord { version: PAGE_VERSION, revision: "v1", title: .None, assets: [], files: [Stamp.of(page)] }
+            for allowed in [true, false] {
+                // A missing file's stamp would match even if the check were skipped.
+                if !allowed { record.files.push(Stamp { path: "/no-drive/missing.css", size: .None, changed_ns: 0 }) }
+                assert cache.put_page(name, record)
+                assert cache.put(record.key(page, viewport), 32, 32, 32, 32, true, photo_pixels(32, 32))
+                let done = PhotoDone { owner: 0, id: "a", edition: 0, path: page.clone(), work: .Page { viewport, picture: false, edge: 32 }, size: (32, 32) }
+                assert page_on_disk(cache, name, page, viewport, 32, mut done) == allowed
+            }
+        }
+    }
+}
+
 test "a thumbnail with clear parts comes back byte for byte" {
     provide { std.sys.Host } {
         let temp = std.test.TempDir.new()?

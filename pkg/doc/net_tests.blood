@@ -27,6 +27,56 @@ test "links in any alphabet are resolved" {
     assert resolve_url(base, "Data:,x") == .Some("Data:,x") && !is_data_url("data") && !is_data_url("datа:,x")
 }
 
+test "on Windows a link leads to files on a drive and never to a server" {
+    if std.os.target() is .Windows {
+        let base = "file:///C:/board/a.html"
+        let n = FileNet { from: "C:/board/a.html" }
+        for link in [
+            "file:////server/share/x.png", "file://///server/share/x.png", "file://localhost//server/share/x.png",
+            "file:///%5C%5Cserver/share/x.png", "file:///%5Cserver/share/x.png", "file:///%2Fserver/share/x.png",
+            "file:///%3F%3F/UNC/server/share/x.png", "file:///%3F%3F%5CUNC%5Cserver/share/x.png",
+            "file:////%3F/UNC/server/share/x.png", "file:////./UNC/server/share/x.png",
+            "file:////%3F/C:/..%2FUNC/server/share/x.png",
+            "file:///x/..//server/share/x.png", "////server/share/x.png", "//server/share/x.png", "\\\\server\\share\\x.png",
+        ] {
+            if resolve_url(base, link) is .Some(url) { assert n.path_of(url).is_none() }
+        }
+        assert n.path_of(resolve_url(base, "img/x%20y.png") ?? "") == .Some("C:/board/img/x y.png")
+        assert n.path_of("file:///d:/x.png") == .Some("d:/x.png")
+        assert n.path_of("file:///Z:/deck/my%20slide.html") == .Some("Z:/deck/my slide.html")
+        assert n.path_of("file://localhost/C:/x.png") == .Some("C:/x.png")
+
+        // A board opened from a share keeps its pictures.
+        let shared = FileNet { from: "//server/share/board/a.html" }
+        let there = url_of_path(shared.from)
+        assert shared.path_of(resolve_url(there, "img/x.png") ?? "") == .Some("//server/share/board/img/x.png")
+        assert shared.path_of("file:////elsewhere/share/x.png").is_none()
+    }
+}
+
+test "on Windows a named file is on a drive, or on the share that was opened" {
+    if std.os.target() is .Windows {
+        for path in ["C:/board/a.html", "c:\\board\\a.html", "Z:/a.html", "a.html", "img/x.png", "..\\x.png"] {
+            assert may_open(path, "C:/board") && may_open(path, "//server/share/board")
+        }
+        for path in [
+            "//server/share/x.png", "\\\\server\\share\\x.png", "/\\server\\share/x.png", "//SERVER/Share/x.png",
+            "\\\\server\\share\\board\\..\\x.png",
+        ] {
+            assert !may_open(path, "C:/board") && !may_open(path, "") && !may_open(path, "//server/other") && !may_open(path, "//other/share")
+            assert may_open(path, "//server/share/board") && may_open(path, "\\\\Server\\share") && may_open(path, "\\\\?\\UNC\\server\\share\\board")
+        }
+        for path in [
+            "/??/UNC/server/share/x.png", "\\??\\UNC\\server\\share\\x.png", "//?/UNC/server/share/x.png", "\\\\.\\UNC\\server\\share\\x.png",
+            "//?/C:/../UNC/server/share/x.png", "///server/share/x.png", "//server", "//", "/",
+        ] {
+            for from in ["C:/board", "", "//server/share/board", "//?/UNC/server/share/board", "/??/UNC/server/share"] { assert !may_open(path, from) }
+        }
+    } else {
+        assert may_open("/anywhere/x.png", "/board") && may_open("//anywhere/x.png", "")
+    }
+}
+
 test "files load once under their real name, and the network stays shut" {
     provide { std.sys.Host } {
         std.r#test.with_temp_dir("doc-net", { dir: str =>

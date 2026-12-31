@@ -200,10 +200,16 @@ priv fn resolve_file(ctx: Ctx, said: str) -> str needs { std.sys.Fs } fails { Se
     let path: str = raw.clone()
     if raw.starts_with("~/") { path = join_path(ctx.state.home, raw[2..].clone()) }
     if !path.starts_with("/") { path = join_path(ctx.state.project_root(ctx.project)?, path) }
+    if !doc.may_open(path, ctx.state.board_folder(ctx.project)) { fail elsewhere(path) }
     let found: Option<str> = try real_path(path)
     let .Some(file) = found else { fail ServerError.not_found("No file at $path: write it first, then pass its path") }
     if !is_file(file) { fail ServerError.bad_request("$file is not a file") }
     file
+}
+
+/// What a network path is refused with: see `doc.may_open`.
+priv fn elsewhere(path: str) -> ServerError {
+    ServerError.bad_request("$path is on another computer. Copy the file into the project folder, then pass its path")
 }
 
 priv fn html_file(ctx: Ctx, raw: str) -> str needs { std.sys.Fs } fails { ServerError } {
@@ -258,6 +264,7 @@ priv fn source_of(card: model.Card, folder: str) -> Source fails { ServerError }
     let label = card.code ?? card.id
     if !(card.kind is .Artboard) { fail ServerError.bad_request("$label is not an HTML artboard") }
     let .Some(path) = card.html_path else { fail ServerError.bad_request("Artboard $label has no htmlPath") }
+    if !doc.may_open(path, folder) { fail elsewhere(path) }
     Source { card: card.clone(), page: Page { path: path.clone(), viewport: card.viewport_or_default(), folder: folder.clone() } }
 }
 

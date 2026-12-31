@@ -96,6 +96,8 @@ One server has many boards (`Boards`): each is an `AppState` with a store, a wat
 
 Operations: `boards.list`, `board.use`, `board.get`, `card.add`, `card.update`, `card.delete`, `connect`, `disconnect`, `board.restore`, `show`, `draw`, `mentions`, `mention.reply`, `mention.done`, `mention.wait`, `artboard.list`, `artboard.open`, `artboard.create`, `artboard.duplicate`, `artboard.inspect`, `artboard.tree`, `artboard.patch`, `artboard.shot`, `export.pdf`, `fonts.list`, `font.install`, `projects.list`, `projects.create`, `file.read`, `file.write`, `selection.get`, `selection.set`, `agent.join`, `agent.cursor`, `agent.claim`, `agent.release`, `agent.broadcast`, `agents.list`, `events.wait`. [docs/MCP.md](docs/MCP.md) says what they are for and how errors look.
 
+On Windows, the app and server check card paths with `doc.may_open` before asking the filesystem about them. A network share is allowed only when it is the one the user opened. The document loader keeps that choice across frames, HTML `<base>` changes and reloads.
+
 ## The app
 
 - `shell` is the event loop and the one window. `Screens` holds the tabs and lends the window to the board in front, the picker or the home screen. `tabs` opens, closes and restores boards, and `strip` is the row of tabs. A board in the back goes on watching and saving; after 20 seconds it gives back its textures, so ten boards do not cost ten times the memory. `model.TabList` keeps the tabs for the next start. One window at a time holds it, and after two starts that ended early the tabs stay closed.

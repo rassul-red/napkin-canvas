@@ -20,6 +20,8 @@ pub struct FileNet {
     pub missing_files: Vec<str> = []
     /// Bytes of style sheets read, which count for documents in frames.
     priv read: u64 = 0
+    /// The file or directory supplied by the caller, shared by child frames.
+    priv from: str = ""
 }
 
 pub fn FileNet.load(mut n: FileNet, url: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
@@ -50,8 +52,14 @@ fn FileNet.fail_with(mut n: FileNet, url: str, move reason: str) {
     n.failures.push(NetFailure { url: short_url(url), reason })
 }
 
+/// The path of a `file:` URL that the artboard may read.
+fn FileNet.path_of(n: FileNet, url: str) -> Option<str> {
+    let path = path_of_url(url)?
+    if may_open(path, n.from) { .Some(path) } else { .None }
+}
+
 fn FileNet.load_file(mut n: FileNet, url: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
-    let .Some(path) = path_of_url(url) else {
+    let .Some(path) = n.path_of(url) else {
         n.fail_with(url, "not a local file path: $url")
         return .None
     }
@@ -98,6 +106,28 @@ pub fn is_absolute_path(path: str) -> bool {
     if !(std.os.target() is .Windows) { return path.starts_with("/") }
     let s = clean_path(path)
     s.starts_with("/") || (s.len() >= 3 && is_ascii_letter(s.byte(0)) && s.byte(1) == ':' && s.byte(2) == '/')
+}
+
+/// Whether a file that a board or a page names may be looked at. Windows signs in to the server of a
+/// network path (`\\server\share\x.png`) with the user's credentials, even when it only asks whether the file
+/// is there. So a path leads to a drive, or to the share that `from` is on: the folder or file the user opened.
+pub fn may_open(path: str, from: str) -> bool {
+    if !(std.os.target() is .Windows) { return true }
+    // Not `clean_path`: in `//?/C:/../UNC/server/share` the `..` takes away the drive.
+    let slashed = path.replace("\\", "/")
+    if !slashed.starts_with("/") { return true }
+    let share = share_of(slashed)
+    share != "" && share == share_of(clean_path(from))
+}
+
+/// `//server/share` of a network path, in lower case; empty for any other. `//?/` and `//./` name no server,
+/// and neither does `/??/`, which reaches one all the same.
+priv fn share_of(path: str) -> str {
+    let parts: Vec<str> = []
+    for part in path.split("/") { parts.push(part.clone()) }
+    if parts.len() < 4 || parts[0] != "" || parts[1] != "" || parts[3] == "" { return "" }
+    if parts[2] == "" || parts[2] == "?" || parts[2] == "." { return "" }
+    std.text.ascii_lower_str("//${parts[2]}/${parts[3]}")
 }
 
 /// `file://` URL of an absolute path.

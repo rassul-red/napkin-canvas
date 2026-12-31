@@ -1186,14 +1186,18 @@ priv fn deck_cmp(a: model.Card, b: model.Card) -> Ordering {
     .Equal
 }
 
-/// The file a card's `htmlPath` or `image` names: `~/` is `home`, `file://` is dropped,
-/// relative paths are in `base`, links are followed. `None` for remote and `data:` URLs.
+/// The file a card's `htmlPath` or `image` names: `~/` is `home`, `file://` names a local path,
+/// relative paths are in `base`, links are followed. `None` for remote and `data:` URLs, and for files on
+/// a server that `base` is not on: see `doc.may_open`.
 pub fn resolve_source_path(raw: str, base: str, home: str) -> Option<str> needs { std.sys.Fs } {
     let path = raw.trim()
     if path.is_empty() || path.starts_with("http://") || path.starts_with("https://") || path.starts_with("data:") { return .None }
-    if path.starts_with("file://") { path = path[7..].clone() }
+    if path.starts_with("file://") {
+        path = if std.os.target() is .Windows { doc.path_of_url(path)? } else { path[7..].clone() }
+    }
     if path.starts_with("~/") { path = std.path.join(home, path[2..].clone()) }
     if !is_abs_path(path) { path = std.path.join(base, path) }
+    if !doc.may_open(path, base) { return .None }
     .Some(canonical(path))
 }
 
